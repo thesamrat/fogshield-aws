@@ -66,7 +66,7 @@ UPSTREAM_BAILOUTS = {
 }
 
 
-def fetch_live_fog_telemetry(station_code: str, timeout: float = 5.0) -> dict:
+def fetch_live_fog_telemetry(station_code: str, timeout: float = 3.0) -> dict:
     """Fetches real-time visibility and temperature from Open-Meteo (CC BY 4.0).
 
     Falls back to a deterministic dense-fog snapshot when offline.
