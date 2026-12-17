@@ -1,79 +1,114 @@
 # FogShield OS
 
-**North India Winter Rail Corridor Twin & AWS Cedar-Guarded Rescue Co-Pilot**
-Built for **WeMakeDevs × AWS Winter Hacks 2026**.
+Connection planner for night trains on the Varanasi (BSB) → Prayagraj (PRYJ) → Kanpur (CNB) →
+Ghaziabad (GZB) → New Delhi (NDLS) line during winter fog. Given a delayed train and a connection
+at a junction, it tells the passenger whether to stay put, change platforms quickly, or get off one
+station early. Every recommendation is checked against a Cedar policy before it is shown.
 
-## The problem
-Every December and January, dense Indo-Gangetic fog causes cascading train delays along
-Varanasi (BSB) → Prayagraj (PRYJ) → Kanpur (CNB) → Ghaziabad (GZB) → New Delhi (NDLS).
-FogShield OS targets three failures:
+## How it decides
 
-1. **Hidden Fog Creep:** train GPS feeds go dark for 30-60 min in dense fog. We add an uncertainty
-   penalty proportional to feed staleness and local visibility.
-2. **Same-Fog Domino:** before telling a passenger to give up on Train 2, we check whether Train 2 is
-   crawling through the same fog. If it is, the connection survives and the answer is `HOLD`.
-3. **Deterministic safety guardrails:** LLMs can give unsafe advice (an elderly passenger sprinting
-   across 8 platforms in 60 m fog). Every action the **AWS Strands Agent** proposes is evaluated by
-   **AWS Cedar** (`fog_safety.cedar`). Cedar `DENY`s the `SPRINT`, and the co-pilot pivots to
-   `UPSTREAM_BAILOUT`: deboard early at Ghaziabad Jn to skip the New Delhi outer-signal crawl.
+**Hidden creep.** Live train positions often stop updating in dense fog. The engine adds extra delay
+based on how stale the position is: 55% of the staleness when junction visibility is under 150 m,
+25% otherwise.
 
-## How a request flows
+**Train 2 delay.** If the connecting train is running through the same fog, it is late too, and the
+connection may still work. Train 2 is assumed to lose 90% of Train 1's delay in visibility under
+100 m, 45% under 200 m, and nothing above that.
+
 ```
-React (Amplify) ──POST /analyze──▶ API Gateway HTTP API ──▶ Lambda (Python 3.12)
-                                                              │ Open-Meteo telemetry
-                                                              │ corridor_engine: creep + domino
-                                                              │ Cedar baseline decision
-                                                              │ Strands Agent (Bedrock) ⇄ Cedar tool
-                                                              │ Cedar re-checks the agent's verdict
-                                                              └─▶ DynamoDB FogShieldTrips
-```
-- The agent has two tools: `check_cedar_safety_policy` and `get_upstream_bailout_options`.
-- The agent's verdict is only used if Cedar returns `ALLOW` for it. If the agent proposes
-  something Cedar denies, `cedar_override: true` is recorded and the Cedar-safe card is returned.
-- If Bedrock is unreachable, has no model access, or takes longer than 20 s (API Gateway cuts
-  requests at 30 s), the Lambda still returns a Cedar-verified card with
-  `agent_mode: "deterministic_fallback"`. A successful agent run shows `agent_mode: "strands_bedrock"`.
-
-## Repository layout
-```
-amplify.yml                        Amplify Hosting build spec (appRoot: frontend)
-backend/
-  template.yaml                    SAM: HTTP API + Lambda + DynamoDB (FogShieldTrips)
-  src/handler.py                   Lambda entry: OPTIONS, GET /trips, POST /analyze
-  src/rescue_agent.py              Strands Agent + Cedar enforcement + bilingual rescue card
-  src/corridor_engine.py           Pure physics: telemetry, hidden creep, domino, bail-out
-  src/fog_safety.cedar             Cedar policies bundled into the Lambda zip
-  policies/fog_safety.cedar        Canonical copy (a test fails if the two drift)
-  tests/test_fogshield.py          pytest suite (43 tests)
-frontend/
-  src/App.jsx                      Command-center UI + app state
-  src/components/CorridorVisual.jsx   Corridor twin + Night Fog Time-Lapse (Blender-ready)
-  src/components/CorridorBackdrop.jsx Default / .webm backdrop, .glb instructions
-  src/components/RescueCard.jsx       2 AM bilingual rescue card + Cedar panel
-  src/components/AwsTraceDrawer.jsx   AWS Live Trace bar
-  src/lib/fogshieldEngine.js       LOCAL_PREVIEW engine (mirrors the Python engine + Cedar policies)
+buffer   = layover - train1_delay - hidden_creep + train2_delay
+slack    = buffer - transfer_time_at_junction
+survival = 100 / (1 + e^(-slack / 6))        clamped to 2..98 %
 ```
 
-## 1. Run the tests
+**Action and Cedar check.** With survival at 55% or more the proposed action is `HOLD`, otherwise
+`SPRINT`. The action is evaluated against `fog_safety.cedar`:
+
+| Action | Allowed when |
+|---|---|
+| `HOLD` | survival ≥ 55 |
+| `SPRINT` | standard mobility, buffer ≥ 12 min, junction visibility ≥ 100 m (forbidden otherwise) |
+| `UPSTREAM_BAILOUT` | survival < 55 |
+
+If Cedar denies the action, the passenger is told to get off one station earlier (NDLS → GZB,
+GZB → CNB, CNB → PRYJ, PRYJ → BSB).
+
+**Strands agent.** The Lambda also runs a Strands agent on Amazon Bedrock with two tools,
+`check_cedar_safety_policy` and `get_upstream_bailout_options`. The agent writes the rescue text in
+English and Hindi. Its proposed action is checked with Cedar again, and its text is only used if
+Cedar allows that action and it matches the Cedar result. Otherwise the Cedar result stands. The agent has 20 seconds; on a timeout, a Bedrock error, or a reply with
+no JSON, the Cedar result is returned on its own. `aws_trace.agent_mode` shows which happened:
+`strands_bedrock` or `deterministic_fallback`.
+
+Weather comes from Open-Meteo. If it can't be reached, the station is treated as 150 m visibility.
+
+## Architecture
+
+```
+React app (Amplify) ── POST /analyze ──> API Gateway HTTP API ──> Lambda (Python 3.12)
+                                                                    ├─ Open-Meteo
+                                                                    ├─ Cedar (cedarpy)
+                                                                    ├─ Strands agent -> Bedrock
+                                                                    └─ DynamoDB: FogShieldTrips
+```
+
+| Path | Contents |
+|---|---|
+| `backend/template.yaml` | SAM template: HTTP API, Lambda, DynamoDB table |
+| `backend/src/handler.py` | Lambda entry point: `OPTIONS`, `GET /trips`, `POST /analyze` |
+| `backend/src/corridor_engine.py` | Weather, hidden creep, Train 2 delay, bail-out stations |
+| `backend/src/rescue_agent.py` | Cedar checks, Strands agent, rescue text |
+| `backend/src/fog_safety.cedar` | Policies packaged with the Lambda; must match `backend/policies/fog_safety.cedar` |
+| `backend/tests/test_fogshield.py` | pytest suite |
+| `frontend/src/App.jsx` | Page layout and state |
+| `frontend/src/components/` | Corridor map, rescue card, trace bar |
+| `frontend/src/lib/fogshieldEngine.js` | Browser copy of the engine and policies, used when no API URL is set |
+| `amplify.yml` | Amplify build settings for `frontend/` |
+
+## API
+
+`POST /analyze`
+
+```json
+{
+  "junction_code": "NDLS",
+  "passenger_mobility": "elderly",
+  "scheduled_layover_mins": 60,
+  "train1_delay_mins": 95,
+  "data_staleness_mins": 45,
+  "override_visibility_m": 55,
+  "train2_visibility_m": 420
+}
+```
+
+`junction_code` is one of `BSB`, `PRYJ`, `CNB`, `GZB`, `NDLS`. `passenger_mobility` is `standard` or
+`elderly`. Leave out the two visibility fields to use live weather.
+
+The response contains `physics`, `rescue_card` (`verdict`, `english_action`, `hindi_action`,
+`family_sms`, `cedar_trace`, `bailout`), `live_weather` and `aws_trace` (`mode`, `agent_mode`,
+`trip_id`, `dynamodb_table`, `lambda_request_id`, `timestamp_utc`, `dynamodb_status`). Every request
+is saved to DynamoDB. `GET /trips` returns up to 20 saved trips, newest first.
+
+## Tests
+
 ```bash
 cd backend
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
 python -m pytest -q
 ```
-The tests never call Bedrock or Open-Meteo. Two tests drive the real Strands agent loop with a
-scripted model; they are skipped if `strands-agents` is not installed.
 
-## 2. Deploy the backend from AWS CloudShell
-Open CloudShell in the region you want (for example `ap-south-1`, Mumbai), then:
+Tests run offline. Two of them use the real Strands agent loop with a scripted model, and are
+skipped if `strands-agents` isn't installed.
+
+## Deploy the backend (AWS CloudShell)
 
 ```bash
 git clone https://github.com/thesamrat/fogshield-aws.git
 cd fogshield-aws/backend
 ```
 
-`sam build` needs a local `python3.12` to match the Lambda runtime. Install it once per CloudShell
-environment:
+`sam build` needs Python 3.12 to match the Lambda runtime:
 
 ```bash
 sudo dnf install -y python3.12 python3.12-pip
@@ -83,22 +118,15 @@ sudo dnf install -y python3.12 python3.12-pip
 sam build && sam deploy --guided
 ```
 
-Suggested answers for `--guided`:
+Template parameters:
 
-| Prompt | Answer |
-|---|---|
-| Stack Name | `fogshield-os` |
-| AWS Region | your CloudShell region |
-| Parameter BedrockModelId | leave empty for the Strands default (`global.anthropic.claude-sonnet-4-6`), or a model / inference-profile ID you have access to |
-| Parameter AgentMode | `strands` (`deterministic` = Cedar only, no Bedrock calls) |
-| Confirm changes before deploy | `y` |
-| Allow SAM CLI IAM role creation | `y` |
-| AnalyzeCorridorFunction has no authentication. Is this okay? | `y` (asked once per route) |
-| Save arguments to configuration file | `y` |
+- `BedrockModelId`: empty uses the Strands default (`global.anthropic.claude-sonnet-4-6`). The
+  account needs access to the model in the Bedrock console.
+- `AgentMode`: `strands` (default) or `deterministic` to skip Bedrock.
 
-Later deploys are just `sam build && sam deploy`.
+Answer `y` when SAM asks whether the function is okay without authentication.
 
-Get the API URL and smoke-test it:
+Get the API URL and try a request:
 
 ```bash
 API_URL=$(aws cloudformation describe-stacks --stack-name fogshield-os --query "Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue" --output text); echo $API_URL
@@ -108,55 +136,37 @@ API_URL=$(aws cloudformation describe-stacks --stack-name fogshield-os --query "
 curl -s -X POST "$API_URL/analyze" -H 'Content-Type: application/json' -d '{"junction_code":"NDLS","passenger_mobility":"elderly","scheduled_layover_mins":60,"train1_delay_mins":95,"data_staleness_mins":45,"override_visibility_m":55,"train2_visibility_m":420}' | python3 -m json.tool
 ```
 
-Look for `"verdict": "UPSTREAM_BAILOUT"` and `aws_trace.agent_mode`. If it says
-`deterministic_fallback`, `agent_error` explains why (usually Bedrock model access).
+Replace `fogshield-os` with your stack name if you chose a different one. If `agent_mode` is
+`deterministic_fallback`, the `agent_error` field says why.
 
-```bash
-aws dynamodb scan --table-name FogShieldTrips --max-items 3
-```
+## Frontend
 
-### Bedrock model access
-The Strands Agent calls Amazon Bedrock. In the Bedrock console, make sure your account can invoke the
-model you are using. Anthropic models ask for a one-time use-case form. Without access, everything
-still works in `deterministic_fallback`.
+Local development:
 
-## 3. Host the frontend on AWS Amplify
-1. Amplify console → **Create new app** → GitHub → pick this repo and branch.
-2. Tick **My app is a monorepo** and enter `frontend` as the root directory
-   (equivalent: environment variable `AMPLIFY_MONOREPO_APP_ROOT=frontend`). Amplify picks up `amplify.yml`.
-3. **Advanced settings → Environment variables:** add `VITE_API_URL` = the `ApiUrl` output above,
-   with no trailing slash.
-4. Save and deploy. `VITE_API_URL` is baked in at build time, so after changing it use
-   **Redeploy this version**.
-
-The UI header and the AWS Live Trace bar show `LIVE_AWS` when the response came from Lambda, and
-`LOCAL_PREVIEW` when `VITE_API_URL` is empty. If the live API fails, a red banner says why and the
-local engine answers instead.
-
-## Run the frontend locally
 ```bash
 cd frontend
 npm install
 cp .env.example .env.local
 npm run dev
 ```
-Leave `VITE_API_URL` empty in `.env.local` for `LOCAL_PREVIEW`, or paste the `ApiUrl` for live mode.
 
-### Dropping in Blender assets
-`CorridorVisual` takes all state as props and renders a backdrop layer under the SVG overlay:
-- **Eevee `.webm`:** put it in `frontend/public/` and set `VITE_CORRIDOR_BG_VIDEO=/corridor-night.webm`.
-  The time-lapse scrubber moves through the video (frame = progress × duration).
-- **`.glb` via React Three Fiber:** pass `renderBackdrop={(ctx) => <Canvas>…</Canvas>}`. `ctx` has
-  `progress`, `fogSeverity`, `verdict` and normalised station positions. See `CorridorBackdrop.jsx`.
+Set `VITE_API_URL` in `.env.local` to the API URL (no trailing slash). Without it, the app uses the
+browser copy of the engine and labels results `LOCAL_PREVIEW`. If the API call fails, the browser
+copy answers and the page shows the error.
 
-## Video checklist (Rule 04: judged on video only)
-1. **Demo 1** → `HOLD`: Train 2 domino +76 min, Cedar `ALLOW · HOLD`.
-2. **Demo 2** → `BAIL OUT`: Cedar `SPRINT → DENY (forbid-unsafe-sprint)`, `DEBOARD HERE` on GZB.
-3. Expand the **AWS Live Trace** bar: `MODE=LIVE_AWS`, `trip_id`, `dynamodb_table=FogShieldTrips`,
-   `lambda_request_id`, `agent_mode=strands_bedrock`.
-4. Cut to the console: the same `trip_id` in DynamoDB, the same `lambda_request_id` in the
-   Lambda's CloudWatch logs, the CloudFormation stack, and the Amplify app.
-5. Scrub the Night Fog Time-Lapse from 10 PM to 4 AM.
+AWS Amplify: connect the repository, mark it as a monorepo with `frontend` as the app root, and add
+`VITE_API_URL` under environment variables. The value is read at build time, so redeploy after
+changing it.
 
-## Credits, licenses & AI tools
+### Background art for the corridor map
+
+The map draws on top of a replaceable background layer and doesn't hold any state of its own.
+
+- Video: put a `.webm` in `frontend/public/` and set `VITE_CORRIDOR_BG_VIDEO=/your-file.webm`. The
+  time slider seeks through the video.
+- 3D model: pass `renderBackdrop` to `CorridorVisual` and render a React Three Fiber `<Canvas>`. It
+  receives `progress`, `fogSeverity`, `verdict` and station positions. See `CorridorBackdrop.jsx`.
+
+## Credits
+
 See [`CREDITS_AND_TOOLS.md`](CREDITS_AND_TOOLS.md).
