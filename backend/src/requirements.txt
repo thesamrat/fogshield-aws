@@ -1,6 +1,3 @@
 strands-agents
 cedarpy
-@"
-strands-agents
-cedarpy
 boto3

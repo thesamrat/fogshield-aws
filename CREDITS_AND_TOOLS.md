@@ -7,7 +7,12 @@
 
 ## Public APIs & Libraries
 - **Open-Meteo Weather API** (CC BY 4.0) - Live visibility, temperature, and humidity telemetry
-- **Leaflet / MapLibre** (BSD-2-Clause) - Interactive corridor map visualization
+- **React + Vite** (MIT) - Frontend framework and build tooling
+- **Tailwind CSS** (MIT) - Dark-mode command-center styling
+- **lucide-react** (ISC) - Icons
+- **pytest** (MIT) - Backend test suite
 
 ## AI Coding Assistants Used
 - Gemini (architecture planning, boilerplate scaffolding, and code review)
+- OpenAI Codex (AI coding assistant)
+- Claude Code by Anthropic (backend repair, pytest suite, frontend build, and integration testing)
