@@ -7,17 +7,76 @@
 }
 
 body {
-  @apply bg-slate-950 text-slate-100 antialiased;
+  @apply bg-obsidian font-sans text-slate-100 antialiased;
+  font-feature-settings: 'ss01', 'tnum';
 }
 
-/* Keyboard focus must stay visible on the dark command-center UI */
+h1, h2, h3 {
+  @apply font-display tracking-tight;
+}
+
+/* Keyboard focus must stay visible on the dark cockpit UI */
 :focus-visible {
-  @apply outline-none ring-2 ring-cyan-300 ring-offset-2 ring-offset-slate-950;
+  @apply outline-none ring-2 ring-signal-cyan ring-offset-2 ring-offset-obsidian;
+}
+
+@layer components {
+  /* Instrument panel: hairline border, inner top highlight, deep shadow */
+  .panel {
+    @apply rounded-2xl border border-white/[0.07] bg-obsidian-900/80 backdrop-blur-sm;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.04),
+      0 24px 60px -30px rgba(0, 0, 0, 0.9);
+  }
+  .eyebrow {
+    @apply font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-slate-400;
+  }
+  .field {
+    @apply w-full rounded-lg border border-white/10 bg-obsidian px-3 py-2 font-mono text-sm tabular-nums text-slate-100 transition-colors duration-300 ease-out placeholder:text-slate-600 hover:border-white/20 focus:border-signal-cyan/60;
+  }
+  /* Railway radar grid: fine 24px lattice + coarse 120px sectors */
+  .radar-grid {
+    background-image:
+      linear-gradient(rgba(94, 234, 212, 0.05) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(94, 234, 212, 0.05) 1px, transparent 1px),
+      linear-gradient(rgba(94, 234, 212, 0.08) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(94, 234, 212, 0.08) 1px, transparent 1px);
+    background-size: 24px 24px, 24px 24px, 120px 120px, 120px 120px;
+    mask-image: radial-gradient(ellipse at 60% 45%, black 35%, transparent 85%);
+  }
+  /* Ticket perforation */
+  .perforation {
+    @apply relative my-1 h-px;
+    background-image: linear-gradient(90deg, rgba(148, 163, 184, 0.35) 50%, transparent 50%);
+    background-size: 10px 1px;
+  }
+  .perforation::before,
+  .perforation::after {
+    content: '';
+    @apply absolute top-1/2 h-5 w-5 -translate-y-1/2 rounded-full border border-white/[0.07] bg-obsidian;
+  }
+  .perforation::before { left: -2.125rem; }
+  .perforation::after { right: -2.125rem; }
+}
+
+/* Night-fog scrubber */
+input[type='range'].night-scrubber {
+  @apply h-2 w-full cursor-pointer appearance-none rounded-full;
+  background: linear-gradient(90deg, #34d399 0%, #34d399 28%, #fbbf24 38%, #fbbf24 44%, #f43f5e 52%, #f43f5e 100%);
+}
+input[type='range'].night-scrubber::-webkit-slider-thumb {
+  @apply h-5 w-5 appearance-none rounded-full border-2 border-obsidian bg-white;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.18), 0 0 18px rgba(255, 255, 255, 0.55);
+}
+input[type='range'].night-scrubber::-moz-range-thumb {
+  @apply h-5 w-5 rounded-full border-2 border-obsidian bg-white;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.18), 0 0 18px rgba(255, 255, 255, 0.55);
 }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
 }

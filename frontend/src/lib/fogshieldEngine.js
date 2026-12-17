@@ -7,11 +7,11 @@
  */
 
 export const CORRIDOR = [
-  { code: 'BSB', name: 'Varanasi Jn', nameHi: 'वाराणसी जंक्शन', transferMins: 15, fogFactor: 0.7 },
-  { code: 'PRYJ', name: 'Prayagraj Jn', nameHi: 'प्रयागराज जंक्शन', transferMins: 18, fogFactor: 0.8 },
-  { code: 'CNB', name: 'Kanpur Central', nameHi: 'कानपुर सेंट्रल', transferMins: 20, fogFactor: 0.9 },
-  { code: 'GZB', name: 'Ghaziabad Jn', nameHi: 'गाज़ियाबाद जंक्शन', transferMins: 12, fogFactor: 1.0 },
-  { code: 'NDLS', name: 'New Delhi', nameHi: 'नई दिल्ली', transferMins: 25, fogFactor: 1.05 },
+  { code: 'BSB', name: 'Varanasi Jn', nameHi: 'वाराणसी जंक्शन', transferMins: 15, fogFactor: 0.7, lat: 25.326, lon: 82.986 },
+  { code: 'PRYJ', name: 'Prayagraj Jn', nameHi: 'प्रयागराज जंक्शन', transferMins: 18, fogFactor: 0.8, lat: 25.444, lon: 81.83 },
+  { code: 'CNB', name: 'Kanpur Central', nameHi: 'कानपुर सेंट्रल', transferMins: 20, fogFactor: 0.9, lat: 26.454, lon: 80.351 },
+  { code: 'GZB', name: 'Ghaziabad Jn', nameHi: 'गाज़ियाबाद जंक्शन', transferMins: 12, fogFactor: 1.0, lat: 28.651, lon: 77.429 },
+  { code: 'NDLS', name: 'New Delhi', nameHi: 'नई दिल्ली', transferMins: 25, fogFactor: 1.05, lat: 28.642, lon: 77.22 },
 ]
 
 export const STATION = Object.fromEntries(CORRIDOR.map((s) => [s.code, s]))
@@ -54,9 +54,27 @@ export const UPSTREAM_BAILOUTS = {
 }
 
 /* ------------------------------------------------------------------ Time-lapse */
-// 10:00 PM -> 4:00 AM in 30-minute steps (13 frames).
-export const TIMELAPSE_STEPS = 12
-const SEVERITY = [0.15, 0.25, 0.38, 0.5, 0.62, 0.74, 0.84, 0.92, 0.97, 1.0, 0.98, 0.95, 0.9]
+// 10:00 PM -> 4:00 AM in 30-minute steps (13 frames). Each frame is a full set of night
+// conditions at New Delhi, so scrubbing tells one story: clear evening, thickening mist
+// around midnight, then a dense fog wall with Train 1 badly late and its GPS feed dark.
+//   vis   = junction visibility at NDLS (m)    delay = Train 1 delay (min)
+//   stale = GPS feed staleness (min)          t2    = Train 2 corridor visibility (m)
+const NIGHT = [
+  { vis: 450, delay: 20, stale: 10, t2: 500 }, // 10:00 PM  clear
+  { vis: 400, delay: 26, stale: 12, t2: 450 },
+  { vis: 320, delay: 32, stale: 14, t2: 190 }, // 11:00 PM  Train 2 enters mist
+  { vis: 230, delay: 40, stale: 16, t2: 170 },
+  { vis: 160, delay: 50, stale: 20, t2: 150 }, // 12:00 AM  thickening mist, at risk
+  { vis: 150, delay: 56, stale: 24, t2: 160 },
+  { vis: 100, delay: 70, stale: 32, t2: 200 }, // 1:00 AM   Train 2 clears, Train 1 crawls
+  { vis: 80, delay: 80, stale: 38, t2: 250 },
+  { vis: 65, delay: 88, stale: 42, t2: 280 },
+  { vis: 55, delay: 95, stale: 45, t2: 300 }, // 2:30 AM   dense fog wall
+  { vis: 55, delay: 98, stale: 45, t2: 320 },
+  { vis: 60, delay: 100, stale: 42, t2: 340 },
+  { vis: 70, delay: 100, stale: 40, t2: 350 }, // 4:00 AM
+]
+export const TIMELAPSE_STEPS = NIGHT.length - 1
 
 export function stepToLabel(step) {
   const minutes = (22 * 60 + step * 30) % (24 * 60)
@@ -66,17 +84,42 @@ export function stepToLabel(step) {
   return `${h12}:${String(m).padStart(2, '0')} ${h24 < 12 ? 'AM' : 'PM'}`
 }
 
+/** 24-hour clock label for the HUD, e.g. "02:30". */
+export function stepToClock(step) {
+  const minutes = (22 * 60 + step * 30) % (24 * 60)
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+}
+
 /** Step index for 2:00 AM, the classic "2 AM rescue" moment. */
 export const TWO_AM_STEP = 8
 
-export function fogSeverityAt(step) {
-  return SEVERITY[Math.max(0, Math.min(TIMELAPSE_STEPS, step))]
+function clampStep(step) {
+  return Math.max(0, Math.min(TIMELAPSE_STEPS, Math.round(step)))
 }
 
-/** Modelled visibility (m) at a station for a time-lapse frame. */
+/** Train 1 delay, GPS staleness and Train 2 visibility for a time-lapse frame. */
+export function nightConditionsAt(step) {
+  const n = NIGHT[clampStep(step)]
+  return { train1DelayMins: n.delay, dataStalenessMins: n.stale, train2VisibilityM: n.t2 }
+}
+
+/** 0 (clear, 450 m at NDLS) .. 1 (55 m fog wall). */
+export function fogSeverityAt(step) {
+  return Math.max(0, Math.min(1, (450 - NIGHT[clampStep(step)].vis) / 395))
+}
+
+/** Modelled visibility (m) at a station for a time-lapse frame. NDLS is foggiest; the east is clearer. */
 export function stationVisibilityAt(code, step) {
   const factor = STATION[code]?.fogFactor ?? 1
-  return Math.max(30, Math.round(800 - 700 * fogSeverityAt(step) * factor))
+  return Math.max(30, Math.min(1000, Math.round((NIGHT[clampStep(step)].vis * 1.05) / factor)))
+}
+
+/** UI tone for a verdict: hold (green), caution (amber), bailout (red), idle. */
+export function verdictTone(verdict, survival) {
+  if (verdict === 'UPSTREAM_BAILOUT') return 'bailout'
+  if (verdict === 'SPRINT') return 'caution'
+  if (verdict === 'HOLD') return survival >= 70 ? 'hold' : 'caution'
+  return 'idle'
 }
 
 export function fogBand(visibilityM) {

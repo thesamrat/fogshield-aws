@@ -31,3 +31,39 @@ export async function analyzeTrip(payload, { timeoutMs = 35000 } = {}) {
     clearTimeout(timer)
   }
 }
+
+/**
+ * Live Open-Meteo telemetry (CC BY 4.0) for every corridor station, fetched from the browser.
+ * Returns { BSB: { visibility_m, temp_c, humidity_pct }, ... , fetched_at }.
+ */
+export async function fetchLiveMeteo(stations, { timeoutMs = 8000 } = {}) {
+  const lat = stations.map((s) => s.lat).join(',')
+  const lon = stations.map((s) => s.lon).join(',')
+  const url =
+    'https://api.open-meteo.com/v1/forecast' +
+    `?latitude=${lat}&longitude=${lon}&current=temperature_2m,visibility,relative_humidity_2m`
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const res = await fetch(url, { signal: controller.signal })
+    if (!res.ok) throw new Error(`Open-Meteo HTTP ${res.status}`)
+    const data = await res.json()
+    const rows = Array.isArray(data) ? data : [data]
+    if (rows.length !== stations.length) throw new Error('Open-Meteo returned an unexpected shape')
+    const out = { fetched_at: new Date().toISOString() }
+    stations.forEach((s, i) => {
+      const cur = rows[i]?.current ?? {}
+      if (typeof cur.visibility !== 'number') throw new Error(`No visibility reading for ${s.code}`)
+      out[s.code] = {
+        visibility_m: Math.round(cur.visibility),
+        temp_c: cur.temperature_2m,
+        humidity_pct: cur.relative_humidity_2m,
+      }
+    })
+    return out
+  } catch (err) {
+    throw new Error(err.name === 'AbortError' ? 'Open-Meteo timed out' : err.message)
+  } finally {
+    clearTimeout(timer)
+  }
+}

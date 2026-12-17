@@ -58,22 +58,24 @@ export default function CorridorBackdrop({ progress = 0, fogSeverity = 0, videoS
 
   return (
     <div className="relative h-full w-full overflow-hidden" aria-hidden="true">
-      <div className="absolute inset-0 bg-gradient-to-b from-[#030712] via-[#0b1224] to-[#111a2e]" />
+      <div className="absolute inset-0 bg-[radial-gradient(120%_90%_at_70%_0%,#0E1A2B_0%,#080C14_55%,#06090F_100%)]" />
       <div
-        className="absolute inset-0 opacity-60"
+        className="absolute inset-0"
         style={{
           backgroundImage:
             'radial-gradient(1px 1px at 12% 18%, #cbd5e1 50%, transparent 51%),' +
             'radial-gradient(1px 1px at 34% 9%, #94a3b8 50%, transparent 51%),' +
             'radial-gradient(1px 1px at 58% 22%, #cbd5e1 50%, transparent 51%),' +
             'radial-gradient(1px 1px at 81% 12%, #94a3b8 50%, transparent 51%),' +
+            'radial-gradient(1.5px 1.5px at 45% 30%, #e2e8f0 50%, transparent 51%),' +
             'radial-gradient(1px 1px at 92% 30%, #cbd5e1 50%, transparent 51%)',
-          opacity: 0.6 * (1 - fogSeverity),
+          opacity: 0.7 * (1 - fogSeverity),
+          transition: 'opacity 300ms cubic-bezier(0.16, 1, 0.3, 1)',
         }}
       />
       <div
-        className="absolute inset-x-0 bottom-0 h-3/4 bg-gradient-to-t from-slate-300 via-slate-400/40 to-transparent transition-opacity duration-500"
-        style={{ opacity: 0.08 + fogSeverity * 0.3 }}
+        className="absolute inset-x-0 bottom-0 h-2/3 bg-gradient-to-t from-slate-400/50 via-slate-500/10 to-transparent"
+        style={{ opacity: 0.05 + fogSeverity * 0.35, transition: 'opacity 300ms cubic-bezier(0.16, 1, 0.3, 1)' }}
       />
     </div>
   )

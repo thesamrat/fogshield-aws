@@ -154,6 +154,12 @@ Set `VITE_API_URL` in `.env.local` to the API URL (no trailing slash). Without i
 browser copy of the engine and labels results `LOCAL_PREVIEW`. If the API call fails, the browser
 copy answers and the page shows the error.
 
+The time slider (10:00 PM to 4:00 AM) sets Train 1 delay, GPS staleness, junction visibility and
+Train 2 visibility together, from a clear evening (HOLD) through mist at midnight (at risk) to a 55 m
+fog wall at 2:30 AM (bail out at GZB). **Live Open-Meteo Telemetry** replaces the modelled
+visibility with current readings for all five stations, fetched from the browser; editing a
+visibility field turns it off again.
+
 AWS Amplify: connect the repository, mark it as a monorepo with `frontend` as the app root, and add
 `VITE_API_URL` under environment variables. The value is read at build time, so redeploy after
 changing it.
