@@ -224,7 +224,8 @@ function stableTripId(payload) {
 }
 
 /** Full local analysis with the same response shape as POST /analyze. */
-export function analyzeLocally(payload, { mode = 'LOCAL_DETERMINISTIC', note } = {}) {
+export function analyzeLocally(payload, { apiError = null } = {}) {
+  const mode = 'LOCAL_PREVIEW'
   const junction = STATION[payload.junction_code] ? payload.junction_code : 'NDLS'
   const mobility = payload.passenger_mobility || 'elderly'
   const physics = computeDualTrainSurvival({
@@ -249,12 +250,15 @@ export function analyzeLocally(payload, { mode = 'LOCAL_DETERMINISTIC', note } =
       source: 'local-simulation',
     },
     physics,
-    rescue_card: buildRescueCard(decision.verdict, junction, physics, mobility),
+    rescue_card: { ...buildRescueCard(decision.verdict, junction, physics, mobility), cedar_trace: decision.cedar_trace },
     cedar_trace: decision.cedar_trace,
+    agent_mode: 'local_preview',
     agent_output: null,
-    agent_error: note ?? null,
+    agent_error: null,
+    api_error: apiError,
     aws_trace: {
       mode,
+      agent_mode: 'local_preview',
       trip_id: tripId,
       dynamodb_table: 'FogShieldTrips',
       lambda_request_id: 'n/a (local engine)',

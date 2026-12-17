@@ -96,6 +96,20 @@ export default function RescueCard({ result }) {
         </div>
       </header>
 
+      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Corridor physics">
+        {[
+          ['Hidden creep', `+${result.physics.hidden_creep_mins} min`, 'text-amber-200'],
+          ['Train 2 domino', `+${result.physics.train2_domino_delay_mins} min`, result.physics.train2_domino_delay_mins > 0 ? 'text-emerald-300' : 'text-slate-100'],
+          ['Effective buffer', `${result.physics.effective_buffer_mins} min`, 'text-slate-100'],
+          ['Transfer time', `${result.physics.transfer_mins} min`, 'text-slate-100'],
+        ].map(([k, v, cls]) => (
+          <div key={k} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2">
+            <dt className="text-[11px] text-slate-400">{k}</dt>
+            <dd className={`font-mono text-sm font-bold tabular-nums ${cls}`}>{v}</dd>
+          </div>
+        ))}
+      </dl>
+
       <div className="space-y-3">
         <section aria-label="English action">
           <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-cyan-300">English</p>
