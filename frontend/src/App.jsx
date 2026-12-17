@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { CloudFog, RefreshCw, ShieldCheck, Sparkles, Zap } from 'lucide-react'
+import { AlertTriangle, CloudFog, RefreshCw, ShieldCheck, Sparkles, Zap } from 'lucide-react'
 import CorridorVisual from './components/CorridorVisual.jsx'
 import RescueCard from './components/RescueCard.jsx'
 import AwsTraceDrawer from './components/AwsTraceDrawer.jsx'
@@ -18,7 +18,7 @@ const PRESETS = {
       train1_delay_mins: 85,
       data_staleness_mins: 35,
       override_visibility_m: 80,
-      train2_visibility_m: 60,
+      train2_visibility_m: 80,
     },
   },
   bailout: {
@@ -126,11 +126,12 @@ export default function App() {
   }
 
   const verdict = !stale ? result?.rescue_card?.verdict : undefined
+  // Mode of the last response; before any run, the configured target.
+  const currentMode = result?.aws_trace?.mode ?? (API_URL ? 'LIVE_AWS' : 'LOCAL_PREVIEW')
   const bailoutCode = UPSTREAM_BAILOUTS[inputs.junction_code]?.bailout_code
-  const physics = result?.physics
 
   return (
-    <div className="min-h-screen bg-slate-950 px-4 py-5 text-slate-100 md:px-8 md:py-7">
+    <div className="min-h-screen bg-slate-950 px-4 pb-24 pt-5 text-slate-100 md:px-8 md:pt-7">
       <div className="mx-auto max-w-7xl space-y-5">
         {/* Header */}
         <header className="flex flex-col gap-4 border-b border-slate-800 pb-5 lg:flex-row lg:items-end lg:justify-between">
@@ -138,7 +139,16 @@ export default function App() {
             <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-cyan-300">
               <CloudFog className="h-4 w-4" aria-hidden="true" /> WeMakeDevs × AWS Winter Hacks 2026 · Strands + Cedar + SAM
             </p>
-            <h1 className="mt-1 text-2xl font-black md:text-3xl">FogShield OS</h1>
+            <h1 className="mt-1 flex items-center gap-3 text-2xl font-black md:text-3xl">
+              FogShield OS
+              <span
+                className={`rounded-md px-2 py-0.5 font-mono text-[11px] font-bold tracking-wide ${
+                  currentMode === 'LIVE_AWS' ? 'bg-emerald-400 text-emerald-950' : 'bg-amber-300 text-amber-950'
+                }`}
+              >
+                {currentMode}
+              </span>
+            </h1>
             <p className="text-sm text-slate-300">North India Winter Rail Corridor Twin & AWS Cedar-Guarded Rescue Co-Pilot</p>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row" role="group" aria-label="Demo presets">
@@ -241,24 +251,9 @@ export default function App() {
                 {loading ? 'Running Strands Agent + AWS Cedar…' : 'Run FogShield Rescue Co-Pilot'}
               </button>
               <p className="mt-2 text-center text-[11px] text-slate-400">
-                {API_URL ? `Live API: ${API_URL}/analyze` : 'VITE_API_URL not set: local deterministic engine + Cedar policy mirror'}
+                {API_URL ? `Live API: ${API_URL}/analyze` : 'VITE_API_URL not set: LOCAL_PREVIEW engine with a mirror of the Cedar policies'}
               </p>
 
-              {physics && (
-                <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Corridor physics">
-                  {[
-                    ['Hidden creep', `+${physics.hidden_creep_mins} min`],
-                    ['Train 2 domino', `+${physics.train2_domino_delay_mins} min`],
-                    ['Effective buffer', `${physics.effective_buffer_mins} min`],
-                    ['Transfer time', `${physics.transfer_mins} min`],
-                  ].map(([k, v]) => (
-                    <div key={k} className="rounded-lg border border-slate-800 bg-slate-950 px-3 py-2">
-                      <dt className="text-[11px] text-slate-400">{k}</dt>
-                      <dd className="font-mono text-sm font-semibold tabular-nums text-slate-100">{v}</dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
             </section>
           </div>
 
@@ -272,6 +267,15 @@ export default function App() {
                 </button>
               </div>
             )}
+            {result?.api_error && (
+              <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-500/60 bg-red-500/10 px-3 py-2 text-xs text-red-100">
+                <AlertTriangle className="mt-px h-4 w-4 shrink-0 text-red-300" aria-hidden="true" />
+                <span>
+                  <strong className="font-bold">Live AWS API unreachable.</strong> Showing the LOCAL_PREVIEW engine instead.
+                  <span className="mt-0.5 block font-mono text-[11px] text-red-200/80">{result.api_error}</span>
+                </span>
+              </div>
+            )}
             {result ? (
               <RescueCard result={result} />
             ) : (
@@ -280,7 +284,6 @@ export default function App() {
                 <p className="text-sm text-slate-300">Pick a demo preset or run the co-pilot to get the 2 AM Rescue Card.</p>
               </div>
             )}
-            <AwsTraceDrawer result={result} />
           </div>
         </div>
 
@@ -288,6 +291,7 @@ export default function App() {
           Weather: Open-Meteo (CC BY 4.0) · Guardrails: AWS Cedar · Agent: AWS Strands · Infra: AWS SAM, Lambda, DynamoDB
         </footer>
       </div>
+      <AwsTraceDrawer result={result} />
     </div>
   )
 }
