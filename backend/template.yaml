@@ -44,7 +44,7 @@ Resources:
             - Effect: Allow
               Action:
                 - bedrock:InvokeModel
-                - bedrock:ConverseStream
+                - bedrock:InvokeModelWithResponseStream
               Resource: "*"
       Events:
         AnalyzeTrip:
