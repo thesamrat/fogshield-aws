@@ -1,3 +1,4 @@
 pytest
 cedarpy
 boto3
+strands-agents

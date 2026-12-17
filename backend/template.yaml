@@ -2,6 +2,19 @@ AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: FogShield OS - Winter Corridor Twin & Cedar-Guarded Strands Agent
 
+Parameters:
+  BedrockModelId:
+    Type: String
+    Default: ""
+    Description: >-
+      Optional Bedrock model / inference profile ID for the Strands Agent
+      (empty = Strands default). Enable access to it in the Bedrock console.
+  AgentMode:
+    Type: String
+    Default: strands
+    AllowedValues: [strands, deterministic]
+    Description: "strands = Strands Agent + Cedar; deterministic = Cedar-only (no Bedrock calls)."
+
 Globals:
   Function:
     Timeout: 30
@@ -10,6 +23,9 @@ Globals:
     Environment:
       Variables:
         TRIPS_TABLE: !Ref FogShieldTripsTable
+        FOGSHIELD_MODEL_ID: !Ref BedrockModelId
+        FOGSHIELD_AGENT_MODE: !Ref AgentMode
+        FOGSHIELD_AGENT_TIMEOUT_S: "20"
 
 Resources:
   FogShieldApi:

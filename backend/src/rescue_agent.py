@@ -6,6 +6,7 @@ The Strands Agent, when available, writes the rescue-card narrative, but its ver
 is only accepted if Cedar returns ALLOW for it. If Strands / Bedrock is unavailable,
 the co-pilot runs in deterministic mode and still returns a full Cedar-verified card.
 """
+import concurrent.futures
 import json
 import os
 import re
@@ -174,9 +175,14 @@ def check_cedar_safety_policy(
     junction_visibility_m: int,
     survival_probability: int,
 ) -> dict:
-    """
-    Validates a proposed rescue action (HOLD, SPRINT, or UPSTREAM_BAILOUT)
-    against AWS Cedar safety policies.
+    """Validates a proposed rescue action against the AWS Cedar fog safety policies.
+
+    Args:
+        proposed_action: One of HOLD, SPRINT or UPSTREAM_BAILOUT.
+        passenger_mobility: "standard" or "elderly" (elderly / assisted travellers).
+        effective_buffer_mins: Minutes between Train 1 arrival and Train 2 departure.
+        junction_visibility_m: Visibility at the transfer junction, in metres.
+        survival_probability: Connection survival probability, 0-100.
     """
     return evaluate_cedar(
         proposed_action, passenger_mobility, effective_buffer_mins, junction_visibility_m, survival_probability
@@ -185,7 +191,11 @@ def check_cedar_safety_policy(
 
 @tool
 def get_upstream_bailout_options(junction_code: str) -> dict:
-    """Returns verified upstream deboarding options before a congested winter junction."""
+    """Returns the verified upstream deboarding option before a congested winter junction.
+
+    Args:
+        junction_code: Station code of the transfer junction (BSB, PRYJ, CNB, GZB or NDLS).
+    """
     return get_upstream_bailout(junction_code)
 
 
@@ -194,18 +204,35 @@ AGENT_SYSTEM_PROMPT = (
     "1. ALWAYS call check_cedar_safety_policy before finalizing any action. "
     "2. If Cedar returns DENY (for example, denying SPRINT for an elderly passenger "
     "or low visibility), you MUST pivot to UPSTREAM_BAILOUT and call get_upstream_bailout_options. "
-    "3. Return valid JSON only with keys: verdict, english_action, hindi_action, family_sms."
+    "3. Reply with ONE JSON object and nothing else, with keys: verdict (HOLD, SPRINT or "
+    "UPSTREAM_BAILOUT), english_action, hindi_action (Devanagari Hindi), family_sms (under 300 characters)."
 )
 
+AGENT_MODE_STRANDS = "strands_bedrock"
+AGENT_MODE_FALLBACK = "deterministic_fallback"
 
-def _extract_json(text: str):
-    match = re.search(r"\{[\s\S]*\}", text or "")
-    if not match:
+_FENCE_RE = re.compile(r"```(?:json|JSON)?\s*([\s\S]*?)```")
+
+
+def parse_agent_json(text):
+    """Extracts the first JSON object from LLM output.
+
+    Handles bare JSON, ```json fenced blocks, and JSON surrounded by prose.
+    Returns a dict, or None when no JSON object can be decoded.
+    """
+    if not text:
         return None
-    try:
-        return json.loads(match.group(0))
-    except json.JSONDecodeError:
-        return None
+    candidates = [m.group(1) for m in _FENCE_RE.finditer(text)] + [text]
+    decoder = json.JSONDecoder()
+    for chunk in candidates:
+        for start in (i for i, ch in enumerate(chunk) if ch == "{"):
+            try:
+                obj, _ = decoder.raw_decode(chunk, start)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(obj, dict):
+                return obj
+    return None
 
 
 def _run_strands_agent(mobility: str, physics: dict, junction_visibility_m: int) -> str:
@@ -224,12 +251,30 @@ def _run_strands_agent(mobility: str, physics: dict, junction_visibility_m: int)
     return str(agent(prompt))
 
 
+def _run_with_timeout(fn, timeout_s: float, *args):
+    """Runs fn in a worker thread; raises TimeoutError if it takes longer than timeout_s.
+
+    API Gateway HTTP APIs cut requests at 30 s, so the agent gets a budget below that
+    and the deterministic card is returned instead of a 503.
+    """
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    try:
+        return pool.submit(fn, *args).result(timeout=timeout_s)
+    except concurrent.futures.TimeoutError as exc:
+        raise TimeoutError(f"Strands agent exceeded {timeout_s:.0f}s budget") from exc
+    finally:
+        pool.shutdown(wait=False)
+
+
 # --------------------------------------------------------------------- Entry point
 def _int(payload: dict, key: str, default: int) -> int:
     value = payload.get(key)
     if value is None or value == "":
         return int(default)
-    return int(float(value))
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        raise ValueError(f"'{key}' must be a number, got {value!r}.") from None
 
 
 def run_rescue_copilot(trip_payload: dict, use_agent: bool = None) -> dict:
@@ -237,6 +282,8 @@ def run_rescue_copilot(trip_payload: dict, use_agent: bool = None) -> dict:
     if junction not in CORRIDOR_NODES:
         raise ValueError(f"Unknown junction_code '{junction}'. Expected one of {sorted(CORRIDOR_NODES)}.")
     mobility = trip_payload.get("passenger_mobility") or "elderly"
+    if mobility not in ("standard", "elderly"):
+        raise ValueError("passenger_mobility must be 'standard' or 'elderly'.")
 
     live_weather = fetch_live_fog_telemetry(junction)
     sim_vis = _int(trip_payload, "override_visibility_m", live_weather["visibility_m"])
@@ -253,6 +300,7 @@ def run_rescue_copilot(trip_payload: dict, use_agent: bool = None) -> dict:
     physics["junction_visibility_m"] = sim_vis
     physics["train2_visibility_m"] = train2_vis
 
+    # Deterministic, Cedar-enforced baseline: always computed, always safe.
     decision = decide_rescue_action(physics, mobility, sim_vis)
     rescue_card = build_rescue_card(decision["verdict"], junction, physics, mobility)
     cedar_trace = decision["cedar_trace"]
@@ -260,32 +308,44 @@ def run_rescue_copilot(trip_payload: dict, use_agent: bool = None) -> dict:
     if use_agent is None:
         use_agent = os.environ.get("FOGSHIELD_AGENT_MODE", "strands").lower() == "strands"
 
-    mode = "DETERMINISTIC_CEDAR"
+    agent_mode = AGENT_MODE_FALLBACK
     agent_output = None
     agent_error = None
-    if use_agent and STRANDS_AVAILABLE:
+    cedar_override = False
+    if not use_agent:
+        agent_error = "Strands agent disabled (FOGSHIELD_AGENT_MODE=deterministic)."
+    elif not STRANDS_AVAILABLE:
+        agent_error = "strands-agents package not installed."
+    else:
         try:
-            agent_output = _run_strands_agent(mobility, physics, sim_vis)
-            parsed = _extract_json(agent_output) or {}
-            agent_verdict = str(parsed.get("verdict", "")).upper()
-            mode = "STRANDS_AGENT+CEDAR"
-            if agent_verdict in VALID_ACTIONS:
-                check = evaluate_cedar(
-                    agent_verdict, mobility, physics["effective_buffer_mins"], sim_vis, physics["survival_probability"]
-                )
-                cedar_trace = cedar_trace + [dict(check, source="strands-agent")]
-                if check["cedar_decision"] == "ALLOW" and agent_verdict == decision["verdict"]:
-                    for key in ("english_action", "hindi_action", "family_sms"):
-                        if isinstance(parsed.get(key), str) and parsed[key].strip():
-                            rescue_card[key] = parsed[key].strip()
-                elif check["cedar_decision"] == "DENY":
-                    mode = "STRANDS_AGENT+CEDAR_OVERRIDE"
-        except Exception as exc:  # Bedrock access, throttling, timeouts...
+            timeout_s = float(os.environ.get("FOGSHIELD_AGENT_TIMEOUT_S", "20"))
+            agent_output = _run_with_timeout(_run_strands_agent, timeout_s, mobility, physics, sim_vis)
+            parsed = parse_agent_json(agent_output)
+            if parsed is None:
+                raise ValueError("agent reply contained no JSON object")
+            agent_verdict = str(parsed.get("verdict", "")).strip().upper()
+            if agent_verdict not in VALID_ACTIONS:
+                raise ValueError(f"agent proposed unknown verdict {agent_verdict!r}")
+            agent_mode = AGENT_MODE_STRANDS
+            check = evaluate_cedar(
+                agent_verdict, mobility, physics["effective_buffer_mins"], sim_vis, physics["survival_probability"]
+            )
+            cedar_trace = cedar_trace + [dict(check, source="strands-agent")]
+            if check["cedar_decision"] == "ALLOW" and agent_verdict == decision["verdict"]:
+                for key in ("english_action", "hindi_action", "family_sms"):
+                    if isinstance(parsed.get(key), str) and parsed[key].strip():
+                        rescue_card[key] = parsed[key].strip()
+            else:
+                # Cedar (or the deterministic Cedar pipeline) overrules the LLM.
+                cedar_override = True
+        except Exception as exc:  # Bedrock access, throttling, timeouts, bad JSON...
+            agent_mode = AGENT_MODE_FALLBACK
             agent_error = f"{type(exc).__name__}: {exc}"
-            mode = "DETERMINISTIC_CEDAR (agent unavailable)"
 
+    rescue_card["cedar_trace"] = cedar_trace
     return {
-        "mode": mode,
+        "agent_mode": agent_mode,
+        "cedar_override": cedar_override,
         "live_weather": live_weather,
         "physics": physics,
         "rescue_card": rescue_card,

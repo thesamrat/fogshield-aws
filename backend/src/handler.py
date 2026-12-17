@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import uuid
@@ -66,16 +67,20 @@ def lambda_handler(event, context):
 
     if route_key == "GET /trips" or method == "GET":
         try:
-            res = _get_table().scan(Limit=20)
-            return _response(200, {"trips": res.get("Items", [])})
+            items = _get_table().scan(Limit=50).get("Items", [])
+            items.sort(key=lambda i: i.get("timestamp_utc", ""), reverse=True)
+            return _response(200, {"trips": items[:20]})
         except Exception as exc:
             return _response(500, {"error": f"DynamoDB scan failed: {exc}"})
 
     try:
-        body = json.loads(event.get("body") or "{}")
+        raw = event.get("body") or "{}"
+        if event.get("isBase64Encoded"):
+            raw = base64.b64decode(raw).decode("utf-8")
+        body = json.loads(raw)
         if not isinstance(body, dict):
             raise ValueError("Request body must be a JSON object.")
-    except (json.JSONDecodeError, ValueError) as exc:
+    except (json.JSONDecodeError, ValueError, UnicodeDecodeError) as exc:
         return _response(400, {"error": f"Invalid JSON body: {exc}"})
 
     trip_id = body.get("trip_id") or f"FS-{uuid.uuid4().hex[:8].upper()}"
@@ -89,7 +94,9 @@ def lambda_handler(event, context):
         return _response(500, {"error": f"{type(exc).__name__}: {exc}"})
 
     aws_trace = {
-        "mode": f"LIVE_AWS / {result['mode']}",
+        "mode": "LIVE_AWS",
+        "agent_mode": result["agent_mode"],
+        "cedar_override": result["cedar_override"],
         "trip_id": trip_id,
         "lambda_request_id": getattr(context, "aws_request_id", "local-test"),
         "dynamodb_table": TABLE_NAME,
@@ -117,7 +124,8 @@ def lambda_handler(event, context):
 
     return _response(200, {
         "trip_id": trip_id,
-        "mode": result["mode"],
+        "mode": "LIVE_AWS",
+        "agent_mode": result["agent_mode"],
         "live_weather": result["live_weather"],
         "physics": result["physics"],
         "rescue_card": result["rescue_card"],
