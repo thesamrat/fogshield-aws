@@ -1,0 +1,25 @@
+# AWS Amplify Hosting build spec (monorepo: the React app lives in frontend/).
+# In the Amplify console, tick "My app is a monorepo" and enter `frontend` as the root,
+# or set the environment variable AMPLIFY_MONOREPO_APP_ROOT=frontend.
+# Set VITE_API_URL (the SAM `ApiUrl` output, no trailing slash) under Environment variables;
+# Vite bakes it in at build time, so redeploy after changing it.
+version: 1
+applications:
+  - appRoot: frontend
+    frontend:
+      phases:
+        preBuild:
+          commands:
+            - node --version
+            - npm ci
+        build:
+          commands:
+            - echo "VITE_API_URL=${VITE_API_URL:-<empty, LOCAL_PREVIEW build>}"
+            - npm run build
+      artifacts:
+        baseDirectory: dist
+        files:
+          - '**/*'
+      cache:
+        paths:
+          - node_modules/**/*
