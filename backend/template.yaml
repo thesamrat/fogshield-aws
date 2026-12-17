@@ -1,0 +1,66 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: FogShield OS - Winter Corridor Twin & Cedar-Guarded Strands Agent
+
+Globals:
+  Function:
+    Timeout: 30
+    MemorySize: 512
+    Runtime: python3.12
+    Environment:
+      Variables:
+        TRIPS_TABLE: !Ref FogShieldTripsTable
+
+Resources:
+  FogShieldApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowMethods: ["GET", "POST", "OPTIONS"]
+        AllowOrigins: ["*"]
+        AllowHeaders: ["Content-Type"]
+
+  FogShieldTripsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: FogShieldTrips
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: trip_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: trip_id
+          KeyType: HASH
+
+  AnalyzeCorridorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: handler.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref FogShieldTripsTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+                - bedrock:ConverseStream
+              Resource: "*"
+      Events:
+        AnalyzeTrip:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogShieldApi
+            Path: /analyze
+            Method: post
+        GetTrips:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogShieldApi
+            Path: /trips
+            Method: get
+
+Outputs:
+  ApiUrl:
+    Description: "HTTP API endpoint URL"
+    Value: !Sub "https://${FogShieldApi}.execute-api.${AWS::Region}.amazonaws.com"
