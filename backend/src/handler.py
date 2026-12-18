@@ -7,7 +7,7 @@ from decimal import Decimal
 
 import boto3
 
-from rescue_agent import run_rescue_copilot
+from rescue_agent import configured_model_id, run_rescue_copilot
 
 TABLE_NAME = os.environ.get("TRIPS_TABLE", "FogShieldTrips")
 
@@ -58,6 +58,28 @@ def _method(event) -> str:
     return (event.get("requestContext", {}).get("http", {}).get("method") or "").upper()
 
 
+# Only the fields the dispatch list needs; names go through placeholders because
+# INPUT is a DynamoDB reserved word.
+_TRIP_FIELDS = ("trip_id", "timestamp_utc", "input", "physics", "rescue_card", "aws_trace", "passenger_message")
+_MAX_SCAN_PAGES = 10
+
+
+def _recent_trips(limit: int = 20) -> list:
+    """Newest trips first. A scan has no order, so read every page (bounded) before sorting."""
+    names = {f"#f{i}": field for i, field in enumerate(_TRIP_FIELDS)}
+    kwargs = {"ProjectionExpression": ", ".join(names), "ExpressionAttributeNames": names}
+    table = _get_table()
+    items = []
+    for _ in range(_MAX_SCAN_PAGES):
+        page = table.scan(**kwargs)
+        items.extend(page.get("Items", []))
+        if "LastEvaluatedKey" not in page:
+            break
+        kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+    items.sort(key=lambda i: i.get("timestamp_utc", ""), reverse=True)
+    return items[:limit]
+
+
 def lambda_handler(event, context):
     route_key = event.get("routeKey", "")
     method = _method(event)
@@ -67,9 +89,7 @@ def lambda_handler(event, context):
 
     if route_key == "GET /trips" or method == "GET":
         try:
-            items = _get_table().scan(Limit=50).get("Items", [])
-            items.sort(key=lambda i: i.get("timestamp_utc", ""), reverse=True)
-            return _response(200, {"trips": items[:20]})
+            return _response(200, {"trips": _recent_trips()})
         except Exception as exc:
             return _response(500, {"error": f"DynamoDB scan failed: {exc}"})
 
@@ -93,12 +113,22 @@ def lambda_handler(event, context):
     except Exception as exc:
         return _response(500, {"error": f"{type(exc).__name__}: {exc}"})
 
+    http = event.get("requestContext", {})
     aws_trace = {
         "mode": "LIVE_AWS",
         "agent_mode": result["agent_mode"],
         "cedar_override": result["cedar_override"],
         "trip_id": trip_id,
         "lambda_request_id": getattr(context, "aws_request_id", "local-test"),
+        "lambda_function": getattr(context, "function_name", "local"),
+        "region": os.environ.get("AWS_REGION", "local"),
+        "sam_stack": os.environ.get("FOGSHIELD_STACK_NAME", "local"),
+        "api_gateway": f"HTTP API {http.get('apiId', 'local')} · stage {http.get('stage', '$default')}",
+        "bedrock_model_id": (
+            configured_model_id()
+            if os.environ.get("FOGSHIELD_AGENT_MODE", "strands").lower() == "strands"
+            else "off (AgentMode=deterministic)"
+        ),
         "dynamodb_table": TABLE_NAME,
         "timestamp_utc": timestamp,
         "dynamodb_status": "PENDING",
@@ -123,6 +153,20 @@ def lambda_handler(event, context):
     except Exception as exc:
         # Persisting is best-effort: the traveller still gets their rescue card.
         aws_trace["dynamodb_status"] = f"PUT_ITEM_FAILED: {type(exc).__name__}"
+
+    # One structured line per dispatch, so CloudWatch shows the same IDs as the UI trace bar.
+    print(json.dumps({
+        "event": "analyze",
+        "trip_id": trip_id,
+        "lambda_request_id": aws_trace["lambda_request_id"],
+        "agent_mode": result["agent_mode"],
+        "cedar_override": result["cedar_override"],
+        "verdict": result["rescue_card"]["verdict"],
+        "cedar_decision": result["cedar_audit"]["decision"],
+        "cedar_policy": result["cedar_audit"]["policy_id"],
+        "agent_error": result["agent_error"],
+        "dynamodb_status": aws_trace["dynamodb_status"],
+    }, ensure_ascii=False))
 
     return _response(200, {
         "trip_id": trip_id,

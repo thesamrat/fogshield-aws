@@ -126,8 +126,13 @@ class FakeTable:
         check(Item)
         self.items.append(Item)
 
-    def scan(self, Limit):
-        return {"Items": self.items[:Limit]}
+    def scan(self, **kwargs):
+        # Two-item pages, like a real paginated scan.
+        start = int(kwargs.get("ExclusiveStartKey", {}).get("i", 0))
+        page = {"Items": self.items[start:start + 2]}
+        if start + 2 < len(self.items):
+            page["LastEvaluatedKey"] = {"i": start + 2}
+        return page
 
 
 class Ctx:
@@ -558,3 +563,69 @@ def test_handler_rejects_non_text_passenger_message(fake_table):
     event = {"routeKey": "POST /analyze", "requestContext": {"http": {"method": "POST"}},
              "body": json.dumps(dict(DEMO2, passenger_message=42))}
     assert handler.lambda_handler(event, None)["statusCode"] == 400
+
+
+# ------------------------------------------------------- deploy readiness
+def test_get_trips_reads_every_page_and_returns_newest_first(fake_table):
+    for i in range(7):
+        fake_table.items.append({"trip_id": f"FS-{i}", "timestamp_utc": f"2026-12-18T10:0{i}:00+00:00"})
+    fake_table.items.insert(0, fake_table.items.pop())  # newest sits on the first page, the rest are out of order
+    res = handler.lambda_handler({"routeKey": "GET /trips", "requestContext": {"http": {"method": "GET"}}}, Ctx())
+    ids = [t["trip_id"] for t in json.loads(res["body"])["trips"]]
+    assert ids == [f"FS-{i}" for i in range(6, -1, -1)]
+
+
+def test_trip_scan_projects_reserved_word_input_through_placeholders(monkeypatch):
+    seen = {}
+
+    class Table:
+        def scan(self, **kwargs):
+            seen.update(kwargs)
+            return {"Items": []}
+    monkeypatch.setattr(handler, "_get_table", lambda: Table())
+    handler._recent_trips()
+    assert "input" not in seen["ProjectionExpression"].split(", ")
+    assert "input" in seen["ExpressionAttributeNames"].values()
+
+
+def test_dispatch_writes_one_structured_log_line(fake_table, capsys):
+    handler.lambda_handler(_post(dict(DEMO2, passenger_message=PANIC)), Ctx())
+    lines = [json.loads(l) for l in capsys.readouterr().out.splitlines() if l.startswith("{")]
+    log = next(l for l in lines if l.get("event") == "analyze")
+    assert log["lambda_request_id"] == "req-1234"
+    assert (log["verdict"], log["cedar_decision"], log["cedar_policy"]) == ("UPSTREAM_BAILOUT", "DENY", "forbid-unsafe-sprint")
+
+
+def test_trace_names_the_aws_pieces(fake_table, monkeypatch):
+    monkeypatch.setenv("AWS_REGION", "ap-south-1")
+    monkeypatch.setenv("FOGSHIELD_STACK_NAME", "fogshield-os")
+    monkeypatch.setenv("FOGSHIELD_MODEL_ID", "global.anthropic.claude-haiku-4-5-20251001-v1:0")
+    monkeypatch.setenv("FOGSHIELD_AGENT_MODE", "strands")
+    monkeypatch.setattr(rescue_agent, "STRANDS_AVAILABLE", False)
+    event = dict(_post(DEMO1), requestContext={"http": {"method": "POST"}, "apiId": "abc123", "stage": "$default"})
+    trace = json.loads(handler.lambda_handler(event, Ctx())["body"])["aws_trace"]
+    assert trace["region"] == "ap-south-1"
+    assert trace["sam_stack"] == "fogshield-os"
+    assert trace["api_gateway"] == "HTTP API abc123 · stage $default"
+    assert trace["bedrock_model_id"] == "global.anthropic.claude-haiku-4-5-20251001-v1:0"
+
+
+def test_agent_is_built_quiet_and_with_a_short_retry_budget(monkeypatch):
+    pytest.importorskip("strands")
+    captured = {}
+
+    class FakeAgent:
+        def __init__(self, **kw):
+            captured.update(kw)
+
+        def __call__(self, prompt):
+            return "{}"
+    monkeypatch.setattr(rescue_agent, "Agent", FakeAgent)
+    rescue_agent._run_strands_agent("elderly", {}, 55)
+    assert captured["callback_handler"] is None
+    assert captured["retry_strategy"] is not None
+
+
+def test_lambda_dependencies_are_pinned():
+    reqs = (Path(rescue_agent.__file__).resolve().parent / "requirements.txt").read_text().split()
+    assert reqs and all("==" in r for r in reqs)

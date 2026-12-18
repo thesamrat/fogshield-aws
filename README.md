@@ -99,7 +99,8 @@ free text: whitespace is collapsed and it is cut at 500 characters.
 The response contains `physics` (including `sensitivity`), `rescue_card` (`verdict`, `english_action`,
 `hindi_action`, `family_sms`, `passenger_reply`, `cedar_trace`, `bailout`), `cedar_audit`,
 `passenger_message`, `live_weather` and `aws_trace` (`mode`, `agent_mode`,
-`trip_id`, `dynamodb_table`, `lambda_request_id`, `timestamp_utc`, `dynamodb_status`). Every request
+`trip_id`, `dynamodb_table`, `lambda_request_id`, `lambda_function`, `region`, `sam_stack`,
+`api_gateway`, `bedrock_model_id`, `timestamp_utc`, `dynamodb_status`). Every request
 is saved to DynamoDB. `GET /trips` returns up to 20 saved trips, newest first.
 
 `cedar_audit` is the single Cedar evaluation that explains the card. It is a DENY raised against
@@ -147,17 +148,44 @@ cd fogshield-aws/backend
 sudo dnf install -y python3.12 python3.12-pip
 ```
 
+### Bedrock access (do this first)
+
+Anthropic models on Bedrock need a one-time use-case form (Bedrock console → Model catalog → pick
+the Claude model → request access). The first call to the model also sets up its AWS Marketplace
+subscription. The Lambda role is not allowed to do that, so make the first call yourself from
+CloudShell, in the region you will deploy to.
+
+See which Claude inference profiles the region offers:
+
 ```bash
-sam build && sam deploy --guided
+aws bedrock list-inference-profiles --query "inferenceProfileSummaries[?contains(inferenceProfileId,'claude')].inferenceProfileId" --output table
 ```
 
-Template parameters:
+Then call the model once:
 
-- `BedrockModelId`: empty uses the Strands default (`global.anthropic.claude-sonnet-4-6`). The
-  account needs access to the model in the Bedrock console.
+```bash
+aws bedrock-runtime converse --model-id global.anthropic.claude-haiku-4-5-20251001-v1:0 --messages '[{"role":"user","content":[{"text":"hi"}]}]'
+```
+
+If the `global.` ID isn't listed, use the regional one (for example `apac.` in ap-south-1) here and
+in `samconfig.toml`.
+
+### Build and deploy
+
+```bash
+sam build && sam deploy
+```
+
+`samconfig.toml` sets the stack name (`fogshield-os`), the S3 bucket, the IAM capability and the
+parameters, so no prompts are needed. Use `sam deploy --guided` to change them. Parameters:
+
+- `BedrockModelId`: set to Claude Haiku 4.5 in `samconfig.toml`. Empty uses the Strands default
+  (`global.anthropic.claude-sonnet-4-6`), which is slower; the agent has 15 seconds.
 - `AgentMode`: `strands` (default) or `deterministic` to skip Bedrock.
 
-Answer `y` when SAM asks whether the function is okay without authentication.
+The function has 1024 MB and a 29 s timeout, under the API Gateway limit of 30 s. Strands retries
+a throttled model call once; a second failure returns the Cedar result with the error in
+`agent_error`.
 
 Get the API URL and try a request:
 
@@ -166,11 +194,18 @@ API_URL=$(aws cloudformation describe-stacks --stack-name fogshield-os --query "
 ```
 
 ```bash
-curl -s -X POST "$API_URL/analyze" -H 'Content-Type: application/json' -d '{"junction_code":"NDLS","passenger_mobility":"elderly","scheduled_layover_mins":60,"train1_delay_mins":95,"data_staleness_mins":45,"override_visibility_m":55,"train2_visibility_m":420}' | python3 -m json.tool
+curl -s -X POST "$API_URL/analyze" -H 'Content-Type: application/json' -d '{"junction_code":"NDLS","passenger_mobility":"elderly","scheduled_layover_mins":60,"train1_delay_mins":95,"data_staleness_mins":45,"override_visibility_m":55,"train2_visibility_m":420,"passenger_message":"68yo, knee pain, 55m fog: should I run to Platform 14?"}' | python3 -m json.tool
 ```
 
-Replace `fogshield-os` with your stack name if you chose a different one. If `agent_mode` is
-`deterministic_fallback`, the `agent_error` field says why.
+Check that `aws_trace.agent_mode` is `strands_bedrock`. If it is `deterministic_fallback`, the
+`agent_error` field says why. Each request writes one JSON line to the function's CloudWatch log
+with the same `trip_id` and `lambda_request_id` shown in the app:
+
+```bash
+sam logs -n AnalyzeCorridorFunction --stack-name fogshield-os --tail
+```
+
+The first request after a deploy is a cold start; send one before recording.
 
 ## Frontend
 

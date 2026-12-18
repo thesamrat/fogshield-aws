@@ -17,15 +17,17 @@ Parameters:
 
 Globals:
   Function:
-    Timeout: 30
-    MemorySize: 512
+    # HTTP APIs cut requests at 30 s: 15 s agent budget + 3 s weather + cold start fits under 29 s.
+    Timeout: 29
+    MemorySize: 1024
     Runtime: python3.12
     Environment:
       Variables:
         TRIPS_TABLE: !Ref FogShieldTripsTable
         FOGSHIELD_MODEL_ID: !Ref BedrockModelId
         FOGSHIELD_AGENT_MODE: !Ref AgentMode
-        FOGSHIELD_AGENT_TIMEOUT_S: "20"
+        FOGSHIELD_AGENT_TIMEOUT_S: "15"
+        FOGSHIELD_STACK_NAME: !Ref AWS::StackName
 
 Resources:
   FogShieldApi:

@@ -27,8 +27,13 @@ try:  # Strands is optional at import time so tests / local runs work without Be
     from strands import Agent, tool
 
     STRANDS_AVAILABLE = True
+    try:
+        from strands import ModelRetryStrategy
+    except ImportError:  # pragma: no cover - older strands-agents
+        ModelRetryStrategy = None
 except Exception:  # pragma: no cover - depends on the deployment environment
     Agent = None
+    ModelRetryStrategy = None
     STRANDS_AVAILABLE = False
 
     def tool(fn):
@@ -265,6 +270,14 @@ AGENT_SYSTEM_PROMPT = (
     "passenger_reply."
 )
 
+# What Strands 1.70 uses when FOGSHIELD_MODEL_ID is empty.
+STRANDS_DEFAULT_MODEL_ID = "global.anthropic.claude-sonnet-4-6"
+
+
+def configured_model_id() -> str:
+    return os.environ.get("FOGSHIELD_MODEL_ID") or STRANDS_DEFAULT_MODEL_ID
+
+
 AGENT_MODE_STRANDS = "strands_bedrock"
 AGENT_MODE_FALLBACK = "deterministic_fallback"
 
@@ -293,7 +306,16 @@ def parse_agent_json(text):
 
 
 def _run_strands_agent(mobility: str, physics: dict, junction_visibility_m: int, passenger_message: str = None) -> str:
-    kwargs = {"tools": [check_cedar_safety_policy, get_upstream_bailout_options], "system_prompt": AGENT_SYSTEM_PROMPT}
+    kwargs = {
+        "tools": [check_cedar_safety_policy, get_upstream_bailout_options],
+        "system_prompt": AGENT_SYSTEM_PROMPT,
+        # Keep CloudWatch readable: no streamed token output from the agent.
+        "callback_handler": None,
+    }
+    if ModelRetryStrategy is not None:
+        # The default (6 attempts, 4 s doubling backoff) would hide a throttle behind the
+        # time budget. One quick retry, then report the real error.
+        kwargs["retry_strategy"] = ModelRetryStrategy(max_attempts=2, initial_delay=1)
     model_id = os.environ.get("FOGSHIELD_MODEL_ID")
     if model_id:
         kwargs["model"] = model_id
@@ -394,7 +416,7 @@ def run_rescue_copilot(trip_payload: dict, use_agent: bool = None) -> dict:
         agent_error = "strands-agents package not installed."
     else:
         try:
-            timeout_s = float(os.environ.get("FOGSHIELD_AGENT_TIMEOUT_S", "20"))
+            timeout_s = float(os.environ.get("FOGSHIELD_AGENT_TIMEOUT_S", "15"))
             agent_output = _run_with_timeout(
                 _run_strands_agent, timeout_s, mobility, physics, sim_vis, passenger_message
             )
