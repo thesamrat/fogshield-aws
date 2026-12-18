@@ -33,9 +33,19 @@ survival = 100 / (1 + e^(-slack / 6))        clamped to 2..98 %
 If Cedar denies the action, the passenger is told to get off one station earlier (NDLS → GZB,
 GZB → CNB, CNB → PRYJ, PRYJ → BSB).
 
+**Decision boundary.** `physics.sensitivity` says what would have to change for the verdict to flip.
+For `HOLD` it gives `margin_to_bailout_mins`, the smallest extra Train 1 delay that drops survival
+below 55%. This is searched one minute at a time, because extra Train 1 delay also raises the Train 2
+delay when both trains share the fog. It also says whether Train 2 leaving the fog would break the
+hold. For `SPRINT` and `UPSTREAM_BAILOUT` it gives `needed_domino_delay_mins`, how late Train 2 would
+have to run for the connection to reach 55%. The buffer is linear in Train 2 delay, so this is
+exact. Demo 1 gives "HOLD holds unless Train 1 loses 56+ more min or Train 2 clears the fog.";
+Demo 2 gives "Bail-out stands unless Train 2 runs 86+ min late (expected now: 0 min)."
+
 **Strands agent.** The Lambda also runs a Strands agent on Amazon Bedrock with two tools,
 `check_cedar_safety_policy` and `get_upstream_bailout_options`. The agent writes the rescue text in
-English and Hindi. Its proposed action is checked with Cedar again, and its text is only used if
+English and Hindi, and answers the passenger's own question when one is sent (`passenger_message`,
+handled as untrusted text). Its proposed action is checked with Cedar again, and its text is only used if
 Cedar allows that action and it matches the Cedar result. Otherwise the Cedar result stands. The agent has 20 seconds; on a timeout, a Bedrock error, or a reply with
 no JSON, the Cedar result is returned on its own. `aws_trace.agent_mode` shows which happened:
 `strands_bedrock` or `deterministic_fallback`.
@@ -56,12 +66,12 @@ React app (Amplify) ── POST /analyze ──> API Gateway HTTP API ──> La
 |---|---|
 | `backend/template.yaml` | SAM template: HTTP API, Lambda, DynamoDB table |
 | `backend/src/handler.py` | Lambda entry point: `OPTIONS`, `GET /trips`, `POST /analyze` |
-| `backend/src/corridor_engine.py` | Weather, hidden creep, Train 2 delay, bail-out stations |
+| `backend/src/corridor_engine.py` | Weather, hidden creep, Train 2 delay, decision boundary, bail-out stations |
 | `backend/src/rescue_agent.py` | Cedar checks, Strands agent, rescue text |
 | `backend/src/fog_safety.cedar` | Policies packaged with the Lambda; must match `backend/policies/fog_safety.cedar` |
 | `backend/tests/test_fogshield.py` | pytest suite |
 | `frontend/src/App.jsx` | Page layout and state |
-| `frontend/src/components/` | Corridor map, rescue card, trace bar |
+| `frontend/src/components/` | Corridor map, rescue card, passenger message box, dispatch log, trace bar |
 | `frontend/src/lib/fogshieldEngine.js` | Browser copy of the engine and policies, used when no API URL is set |
 | `amplify.yml` | Amplify build settings for `frontend/` |
 
@@ -77,17 +87,40 @@ React app (Amplify) ── POST /analyze ──> API Gateway HTTP API ──> La
   "train1_delay_mins": 95,
   "data_staleness_mins": 45,
   "override_visibility_m": 55,
-  "train2_visibility_m": 420
+  "train2_visibility_m": 420,
+  "passenger_message": "68yo, knee pain, 55m fog: should I run to Platform 14?"
 }
 ```
 
 `junction_code` is one of `BSB`, `PRYJ`, `CNB`, `GZB`, `NDLS`. `passenger_mobility` is `standard` or
-`elderly`. Leave out the two visibility fields to use live weather.
+`elderly`. Leave out the two visibility fields to use live weather. `passenger_message` is optional
+free text: whitespace is collapsed and it is cut at 500 characters.
 
-The response contains `physics`, `rescue_card` (`verdict`, `english_action`, `hindi_action`,
-`family_sms`, `cedar_trace`, `bailout`), `live_weather` and `aws_trace` (`mode`, `agent_mode`,
+The response contains `physics` (including `sensitivity`), `rescue_card` (`verdict`, `english_action`,
+`hindi_action`, `family_sms`, `passenger_reply`, `cedar_trace`, `bailout`), `cedar_audit`,
+`passenger_message`, `live_weather` and `aws_trace` (`mode`, `agent_mode`,
 `trip_id`, `dynamodb_table`, `lambda_request_id`, `timestamp_utc`, `dynamodb_status`). Every request
 is saved to DynamoDB. `GET /trips` returns up to 20 saved trips, newest first.
+
+`cedar_audit` is the single Cedar evaluation that explains the card. It is a DENY raised against
+the agent if there was one, otherwise a DENY from the rule pipeline, otherwise the ALLOW for the
+action that was enforced:
+
+```json
+{
+  "principal": "Passenger::\"traveler\"",
+  "principal_attrs": {"mobility": "elderly"},
+  "action_proposed": "SPRINT",
+  "proposed_by": "deterministic-pipeline",
+  "resource": "Trip::\"active_trip\"",
+  "context": {"effective_buffer_mins": -59, "junction_visibility_m": 55, "survival_probability": 2},
+  "decision": "DENY",
+  "policy_id": "forbid-unsafe-sprint",
+  "enforced_action": "UPSTREAM_BAILOUT",
+  "policy_set": "fog_safety.cedar",
+  "evaluations": 2
+}
+```
 
 ## Tests
 
@@ -159,6 +192,15 @@ Train 2 visibility together, from a clear evening (HOLD) through mist at midnigh
 fog wall at 2:30 AM (bail out at GZB). **Live Open-Meteo Telemetry** replaces the modelled
 visibility with current readings for all five stations, fetched from the browser; editing a
 visibility field turns it off again.
+
+Above the rescue card, the passenger message box sends a question with the trip. The one-click
+example runs Demo 2 and shows the chain Proposed: SPRINT → Cedar DENY: forbid-unsafe-sprint →
+Enforced: UPSTREAM_BAILOUT at GZB. The card shows the decision boundary under the verdict, a
+**View Cedar Evaluation** toggle with the raw `cedar_audit`, and **Speak alert** buttons that read
+the English or Hindi instruction aloud with the browser's speech engine (`en-IN` / `hi-IN`).
+**Recent Dispatches** lists `GET /trips` from DynamoDB when an API URL is set, and refreshes after
+each run. Without an API URL, or if that call fails, it lists the runs from the current browser
+session.
 
 AWS Amplify: connect the repository, mark it as a monorepo with `frontend` as the app root, and add
 `VITE_API_URL` under environment variables. The value is read at build time, so redeploy after
