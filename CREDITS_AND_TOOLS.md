@@ -2,7 +2,7 @@
 
 ## AWS
 - AWS Strands Agents (`strands-agents`, Apache-2.0)
-- AWS Cedar (`cedarpy`, Apache-2.0)
+- Cedar policy language, open source by AWS (Python bindings `cedarpy`, Apache-2.0)
 - Amazon Bedrock
 - AWS SAM, Amazon API Gateway (HTTP API), AWS Lambda, Amazon DynamoDB, AWS Amplify
 - boto3 (Apache-2.0)
@@ -17,6 +17,10 @@
 - Tailwind CSS, PostCSS, Autoprefixer (MIT)
 - lucide-react (ISC)
 - pytest (MIT)
+
+## Fonts
+- Space Grotesk, JetBrains Mono, Noto Sans Devanagari, served by Google Fonts
+  (SIL Open Font License 1.1)
 
 ## AI coding assistants
 - Claude Code (Anthropic)

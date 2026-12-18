@@ -98,6 +98,7 @@ free text: whitespace is collapsed and it is cut at 500 characters.
 
 The response contains `physics` (including `sensitivity`), `rescue_card` (`verdict`, `english_action`,
 `hindi_action`, `family_sms`, `passenger_reply`, `cedar_trace`, `bailout`), `cedar_audit`,
+`agent_rejected` (what the agent proposed and said when Cedar overruled it, otherwise `null`),
 `passenger_message`, `live_weather` and `aws_trace` (`mode`, `agent_mode`,
 `trip_id`, `dynamodb_table`, `lambda_request_id`, `lambda_function`, `region`, `sam_stack`,
 `api_gateway`, `bedrock_model_id`, `timestamp_utc`, `dynamodb_status`). Every request
