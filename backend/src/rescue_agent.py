@@ -410,6 +410,7 @@ def run_rescue_copilot(trip_payload: dict, use_agent: bool = None) -> dict:
     agent_output = None
     agent_error = None
     cedar_override = False
+    agent_rejected = None
     if not use_agent:
         agent_error = "Strands agent disabled (FOGSHIELD_AGENT_MODE=deterministic)."
     elif not STRANDS_AVAILABLE:
@@ -439,8 +440,16 @@ def run_rescue_copilot(trip_payload: dict, use_agent: bool = None) -> dict:
                 if passenger_message and isinstance(reply, str) and reply.strip():
                     rescue_card["passenger_reply"] = dict(rescue_card["passenger_reply"], english=reply.strip(), source="strands-agent")
             else:
-                # Cedar (or the deterministic Cedar pipeline) overrules the LLM.
+                # Cedar (or the deterministic Cedar pipeline) overrules the LLM. Keep what it
+                # said so the UI can show the advice that was blocked.
                 cedar_override = True
+                agent_rejected = {
+                    "verdict": agent_verdict,
+                    "cedar_decision": check["cedar_decision"],
+                    "policy_id": check["reasons"][0],
+                    "passenger_reply": str(parsed.get("passenger_reply") or "").strip()[:300] or None,
+                    "english_action": str(parsed.get("english_action") or "").strip()[:300] or None,
+                }
         except Exception as exc:  # Bedrock access, throttling, timeouts, bad JSON...
             agent_mode = AGENT_MODE_FALLBACK
             agent_error = f"{type(exc).__name__}: {exc}"
@@ -459,6 +468,7 @@ def run_rescue_copilot(trip_payload: dict, use_agent: bool = None) -> dict:
     return {
         "agent_mode": agent_mode,
         "cedar_override": cedar_override,
+        "agent_rejected": agent_rejected,
         "cedar_audit": cedar_audit,
         "passenger_message": passenger_message,
         "live_weather": live_weather,

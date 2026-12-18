@@ -505,12 +505,16 @@ def test_passenger_message_reaches_agent_prompt_and_hallucination_is_caught(fake
     assert (audit["action_proposed"], audit["proposed_by"], audit["decision"], audit["enforced_action"]) == (
         "SPRINT", "strands-agent", "DENY", "UPSTREAM_BAILOUT")
     assert "Yes, run" not in out["rescue_card"]["passenger_reply"]["english"]
+    rejected = out["agent_rejected"]
+    assert (rejected["verdict"], rejected["cedar_decision"], rejected["policy_id"]) == ("SPRINT", "DENY", "forbid-unsafe-sprint")
+    assert rejected["passenger_reply"] == "Yes, run!"
 
 
 def test_agent_passenger_reply_used_when_cedar_allows(fake_agent):
     fake_agent(lambda *a: json.dumps(dict(CARD, passenger_reply="Stay seated, your next train is late too.")))
     out = rescue_agent.run_rescue_copilot(dict(DEMO1, passenger_message="Should I get off?"), use_agent=True)
     reply = out["rescue_card"]["passenger_reply"]
+    assert out["agent_rejected"] is None
     assert reply["english"] == "Stay seated, your next train is late too."
     assert reply["source"] == "strands-agent"
 
