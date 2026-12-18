@@ -29,7 +29,7 @@ export default function PassengerMessageBox({ sentMessage, onSend, onPanicPill, 
               setDraft('')
               onClear()
             }}
-            className="flex items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-[10.5px] text-slate-400 transition hover:bg-white/5 hover:text-slate-100"
+            className="flex items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-[11.5px] text-slate-400 transition hover:bg-white/5 hover:text-slate-100"
           >
             <X className="h-3 w-3" aria-hidden="true" /> clear
           </button>
@@ -39,13 +39,13 @@ export default function PassengerMessageBox({ sentMessage, onSend, onPanicPill, 
       <button
         type="button"
         onClick={() => {
-          setDraft(PANIC_MESSAGE)
+          setDraft('')
           onPanicPill(PANIC_MESSAGE)
         }}
         disabled={loading}
         className="mt-2.5 w-full rounded-xl border border-amber-300/40 bg-amber-300/[0.07] px-3 py-2 text-left text-[13px] leading-snug text-amber-100 transition duration-300 ease-out hover:border-amber-300/70 hover:bg-amber-300/[0.12] active:scale-[0.99] disabled:cursor-wait disabled:opacity-60"
       >
-        <span className="mr-1.5 font-mono text-[10px] font-bold tracking-[0.14em] text-amber-300">TRY · DEMO 2</span>
+        <span className="mr-1.5 font-mono text-[11px] font-bold tracking-[0.14em] text-amber-300">TRY · DEMO 2</span>
         “{PANIC_MESSAGE}”
       </button>
 
@@ -70,7 +70,7 @@ export default function PassengerMessageBox({ sentMessage, onSend, onPanicPill, 
           <Send className="h-4 w-4" aria-hidden="true" /> Ask
         </button>
       </form>
-      <p className="mt-1.5 font-mono text-[10px] text-slate-500">
+      <p className="mt-1.5 font-mono text-[11px] text-slate-500">
         Treated as untrusted text. The agent answers it, and Cedar still checks whatever it proposes.
       </p>
     </section>

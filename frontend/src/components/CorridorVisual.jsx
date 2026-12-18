@@ -65,7 +65,7 @@ function FogDensityMeter({ severity }) {
   return (
     <div className="rounded-lg border border-white/10 bg-obsidian/75 px-3 py-2 backdrop-blur">
       <div className="flex items-baseline justify-between gap-4">
-        <span className="font-mono text-[9.5px] font-semibold tracking-[0.18em] text-slate-400">FOG DENSITY</span>
+        <span className="font-mono text-[11.5px] font-semibold tracking-[0.18em] text-slate-400">FOG DENSITY</span>
         <span className="font-mono text-sm font-bold tabular-nums text-slate-50">{pct}%</span>
       </div>
       <div className="mt-1.5 flex gap-[3px]" aria-hidden="true">
@@ -108,7 +108,7 @@ function HeadlightGauge({ visibilityM }) {
         <circle r="4" fill="#F8FAFC" />
       </svg>
       <div>
-        <div className="font-mono text-[9.5px] font-semibold tracking-[0.18em] text-slate-400">HEADLIGHT VIS</div>
+        <div className="font-mono text-[11.5px] font-semibold tracking-[0.18em] text-slate-400">HEADLIGHT VIS</div>
         <div className="font-mono text-sm font-bold tabular-nums" style={{ color }}>
           {visibilityM} m
         </div>
@@ -216,7 +216,7 @@ export default function CorridorVisual({
         </div>
         <ul className="flex flex-wrap gap-3" aria-label="Signal aspect legend">
           {Object.values(ASPECT).map((a) => (
-            <li key={a.label} className="flex items-center gap-1.5 font-mono text-[10.5px] text-slate-300">
+            <li key={a.label} className="flex items-center gap-1.5 font-mono text-[11.5px] text-slate-300">
               <span className="h-2.5 w-2.5 rounded-full" style={{ background: a.lamp, boxShadow: `0 0 8px ${a.lamp}` }} aria-hidden="true" />
               {a.label} <span className="text-slate-500">{a.desc}</span>
             </li>
@@ -430,11 +430,11 @@ export default function CorridorVisual({
           </div>
           <div className="flex items-center gap-2">
             <div className="rounded-lg border border-white/10 bg-obsidian/75 px-2.5 py-1 backdrop-blur">
-              <div className="font-mono text-[9px] font-semibold tracking-[0.18em] text-slate-400">IST</div>
+              <div className="font-mono text-[11.5px] font-semibold tracking-[0.18em] text-slate-400">SIM NIGHT · IST</div>
               <div className="font-mono text-base font-bold leading-none tabular-nums text-slate-50 sm:text-2xl">{stepToClock(step)}</div>
             </div>
             {liveMeteoActive && (
-              <span className="flex items-center gap-1.5 rounded-md border border-signal-cyan/40 bg-obsidian/80 px-2 py-1 font-mono text-[10px] font-bold tracking-widest text-signal-cyan">
+              <span className="flex items-center gap-1.5 rounded-md border border-signal-cyan/40 bg-obsidian/80 px-2 py-1 font-mono text-[11px] font-bold tracking-widest text-signal-cyan">
                 <span className="h-1.5 w-1.5 animate-live-dot rounded-full bg-signal-cyan" />
                 LIVE METEO
               </span>
@@ -485,7 +485,7 @@ export default function CorridorVisual({
             aria-valuetext={stepToLabel(step)}
             className="night-scrubber"
           />
-          <div className="mt-1 flex justify-between font-mono text-[10px] text-slate-500" aria-hidden="true">
+          <div className="mt-1 flex justify-between font-mono text-[11px] text-slate-500" aria-hidden="true">
             <span>22:00</span>
             <span>00:00</span>
             <span>02:00</span>
@@ -497,7 +497,7 @@ export default function CorridorVisual({
         <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Conditions at this time">
           {conditions.map(([k, v, color]) => (
             <div key={k} className="rounded-lg border border-white/[0.06] bg-obsidian/60 px-2.5 py-1.5">
-              <dt className="font-mono text-[9.5px] tracking-[0.14em] text-slate-500">{k}</dt>
+              <dt className="font-mono text-[11.5px] tracking-[0.14em] text-slate-500">{k}</dt>
               <dd className="font-mono text-sm font-bold tabular-nums transition-colors duration-300 ease-out" style={{ color: color || '#F1F5F9' }}>
                 {v}
               </dd>

@@ -423,6 +423,7 @@ export function analyzeLocally(payload, { apiError = null } = {}) {
     },
     cedar_trace: decision.cedar_trace,
     cedar_audit: cedarAudit,
+    agent_rejected: null,
     passenger_message: passengerMessage,
     agent_mode: 'local_preview',
     agent_output: null,

@@ -5,6 +5,7 @@ import RescueCard, { TONE } from './components/RescueCard.jsx'
 import AwsTraceDrawer from './components/AwsTraceDrawer.jsx'
 import PassengerMessageBox from './components/PassengerMessageBox.jsx'
 import DispatchLog, { toDispatchRow } from './components/DispatchLog.jsx'
+import AwsServiceStrip from './components/AwsServiceStrip.jsx'
 import { API_URL, analyzeTrip, fetchLiveMeteo, fetchRecentTrips } from './lib/api.js'
 import {
   CORRIDOR,
@@ -104,6 +105,7 @@ export default function App() {
   const [sessionRuns, setSessionRuns] = useState([])
   const [trips, setTrips] = useState({ status: 'idle', rows: [], error: null })
   const requestSeq = useRef(0)
+  const cardRef = useRef(null)
   const liveMeteo = meteo.status === 'live'
 
   const payload = useMemo(
@@ -141,6 +143,18 @@ export default function App() {
         if (seq === requestSeq.current) {
           setResult(data)
           setResultInputs(body)
+          // Bring the verdict and the Cedar decision into view after a deliberate dispatch.
+          if (log) {
+            requestAnimationFrame(() => {
+              const el = cardRef.current
+              if (!el) return
+              const top = el.getBoundingClientRect().top
+              if (top < 0 || top > window.innerHeight * 0.35) {
+                const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+                window.scrollTo({ top: window.scrollY + top - 12, behavior: reduce ? 'auto' : 'smooth' })
+              }
+            })
+          }
         }
         if (log) {
           setSessionRuns((prev) => [toDispatchRow({ ...data, input: body }), ...prev].slice(0, 12))
@@ -170,6 +184,7 @@ export default function App() {
 
   const updateInput = (key, value) => {
     setActivePreset(null)
+    setPassengerMessage('') // the question was about the old conditions
     if (NUMERIC_FIELDS.find((f) => f.key === key)?.weather && liveMeteo) {
       setMeteo({ status: 'off', data: null, error: null }) // manual override ends live mode
     }
@@ -181,6 +196,7 @@ export default function App() {
       setStep(next)
       if (linkNight) {
         setActivePreset(null)
+        setPassengerMessage('')
         setInputs((prev) => ({ ...prev, ...nightInputsAt(prev.junction_code, next, { includeVisibility: !liveMeteo }) }))
       }
     },
@@ -189,6 +205,7 @@ export default function App() {
 
   const onJunctionChange = (code) => {
     setActivePreset(null)
+    setPassengerMessage('')
     setInputs((prev) => ({
       ...prev,
       junction_code: code,
@@ -265,7 +282,7 @@ export default function App() {
         ))}
       </div>
 
-      <div className="relative z-10 mx-auto max-w-7xl space-y-5">
+      <div className="relative z-10 mx-auto max-w-[1600px] space-y-5">
         {/* Header */}
         <header className="flex flex-col gap-5 border-b border-white/[0.07] pb-5 lg:flex-row lg:items-end lg:justify-between">
           <div>
@@ -280,9 +297,13 @@ export default function App() {
                 }`}
               >
                 {currentMode}
+                {!result && API_URL ? ' · READY' : ''}
               </span>
             </h1>
-            <p className="mt-1 text-sm text-slate-400">Winter rail corridor twin with an AWS Cedar-guarded rescue co-pilot</p>
+            <p className="mt-1.5 max-w-2xl text-[15px] leading-snug text-slate-300">
+              Winter fog makes night trains hours late. At 2 AM, FogShield tells a passenger whether to wait, run for the
+              connection, or get off a station early. An AI agent suggests; Cedar policies decide what is safe.
+            </p>
           </div>
 
           <div role="group" aria-label="Demo scenarios" className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
@@ -308,10 +329,10 @@ export default function App() {
                       aria-hidden="true"
                     />
                     <span>
-                      <span className="block font-mono text-[10px] tracking-[0.16em] text-slate-500">
+                      <span className="block whitespace-nowrap font-mono text-[11px] tracking-[0.16em] text-slate-500">
                         DEMO {Number(preset.index)} · <span style={{ color }}>{preset.expect}</span>
                       </span>
-                      <span className="block text-[15px] font-bold leading-tight text-slate-100">{preset.label}</span>
+                      <span className="block whitespace-nowrap text-[15px] font-bold leading-tight text-slate-100">{preset.label}</span>
                     </span>
                     {id === 'domino' ? (
                       <ShieldCheck className="h-4 w-4 shrink-0 text-slate-500 transition-colors duration-300 group-hover:text-emerald-300" aria-hidden="true" />
@@ -324,6 +345,8 @@ export default function App() {
             </div>
           </div>
         </header>
+
+        <AwsServiceStrip result={result} apiUrl={API_URL} />
 
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
           {/* Left column: corridor twin + console */}
@@ -400,7 +423,7 @@ export default function App() {
                   )}
                   Live Open-Meteo Telemetry
                   {liveMeteo && (
-                    <span className="ml-1 flex items-center gap-1.5 rounded bg-signal-cyan/15 px-1.5 py-0.5 font-mono text-[10px] tracking-widest">
+                    <span className="ml-1 flex items-center gap-1.5 rounded bg-signal-cyan/15 px-1.5 py-0.5 font-mono text-[11px] tracking-widest">
                       <span className="h-1.5 w-1.5 animate-live-dot rounded-full bg-signal-cyan" aria-hidden="true" />
                       LIVE METEO
                     </span>
@@ -421,7 +444,7 @@ export default function App() {
 
               <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3">
                 <div>
-                  <label htmlFor="mobility" className="mb-1 block font-mono text-[10.5px] tracking-[0.12em] text-slate-400">
+                  <label htmlFor="mobility" className="mb-1 block font-mono text-[11.5px] tracking-[0.12em] text-slate-400">
                     PASSENGER MOBILITY
                   </label>
                   <select
@@ -436,11 +459,11 @@ export default function App() {
                 </div>
                 {NUMERIC_FIELDS.map((f) => (
                   <div key={f.key}>
-                    <label htmlFor={f.key} className="mb-1 flex items-center justify-between font-mono text-[10.5px] tracking-[0.12em] text-slate-400">
+                    <label htmlFor={f.key} className="mb-1 flex items-center justify-between font-mono text-[11.5px] tracking-[0.12em] text-slate-400">
                       <span>
                         {f.label.toUpperCase()} <span className="text-slate-600">({f.unit})</span>
                       </span>
-                      {f.weather && liveMeteo && <span className="text-[9px] text-signal-cyan">LIVE</span>}
+                      {f.weather && liveMeteo && <span className="text-[11.5px] text-signal-cyan">LIVE</span>}
                     </label>
                     <input
                       id={f.key}
@@ -463,9 +486,9 @@ export default function App() {
                 className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-signal-cyan py-3.5 font-display text-base font-bold text-obsidian transition duration-300 ease-out hover:shadow-[0_0_30px_-4px_rgba(94,234,212,0.6)] active:scale-[0.99] disabled:cursor-wait disabled:opacity-70"
               >
                 {loading ? <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Sparkles className="h-4 w-4" aria-hidden="true" />}
-                {loading ? 'Running Strands Agent + AWS Cedar…' : 'Run FogShield Rescue Co-Pilot'}
+                {loading ? 'Running Strands agent + Cedar check…' : 'Run FogShield Rescue Co-Pilot'}
               </button>
-              <p className="mt-2 text-center font-mono text-[10.5px] text-slate-500">
+              <p className="mt-2 text-center font-mono text-[11.5px] text-slate-500">
                 {API_URL ? `POST ${API_URL}/analyze` : 'VITE_API_URL not set · LOCAL_PREVIEW engine with a mirror of the Cedar policies'}
               </p>
             </section>
@@ -507,7 +530,9 @@ export default function App() {
               loading={loading}
             />
             {result ? (
-              <RescueCard result={result} tone={cardTone} />
+              <div ref={cardRef} className="scroll-mt-3">
+                <RescueCard result={result} tone={cardTone} />
+              </div>
             ) : (
               <div className="panel flex min-h-[360px] flex-col items-center justify-center gap-4 p-8 text-center">
                 <div className="relative h-16 w-16" aria-hidden="true">
@@ -517,15 +542,17 @@ export default function App() {
                 </div>
                 <div>
                   <p className="font-display text-lg font-bold text-slate-100">Awaiting dispatch</p>
-                  <p className="mt-1 text-sm text-slate-400">Pick a scenario or run the co-pilot to issue the 2 AM rescue card.</p>
+                  <p className="mt-1 text-sm text-slate-400">
+                    Tap the passenger question above, or pick Demo 1 or Demo 2, to issue the 2 AM rescue card.
+                  </p>
                 </div>
               </div>
             )}
           </div>
         </div>
 
-        <footer className="pt-2 text-center font-mono text-[10.5px] text-slate-600">
-          Weather: Open-Meteo (CC BY 4.0) · Guardrails: AWS Cedar · Agent: AWS Strands · Infra: AWS SAM, Lambda, DynamoDB, Amplify
+        <footer className="pt-2 text-center font-mono text-[11.5px] text-slate-500">
+          Weather: Open-Meteo (CC BY 4.0) · Policies: Cedar (open source, by AWS) · Agent: Strands Agents on Amazon Bedrock · Infra: AWS SAM, API Gateway, Lambda, DynamoDB, Amplify
         </footer>
       </div>
       <AwsTraceDrawer result={result} />

@@ -21,6 +21,12 @@ export default function AwsTraceDrawer({ result }) {
   const details = [
     ...summary,
     ['agent_mode', trace.agent_mode ?? result?.agent_mode ?? '—'],
+    ['bedrock_model_id', trace.bedrock_model_id ?? '—'],
+    ['lambda_function', trace.lambda_function ?? '—'],
+    ['region', trace.region ?? '—'],
+    ['sam_stack', trace.sam_stack ?? '—'],
+    ['api_gateway', trace.api_gateway ?? '—'],
+    ['frontend_host', typeof window !== 'undefined' ? window.location.host : '—'],
     ['dynamodb_status', trace.dynamodb_status ?? '—'],
     ['cedar_override', trace.cedar_override === undefined ? '—' : String(trace.cedar_override)],
     ['weather_source', result?.live_weather?.source ?? '—'],
@@ -34,7 +40,7 @@ export default function AwsTraceDrawer({ result }) {
       className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-obsidian/90 shadow-[0_-12px_40px_rgba(0,0,0,0.6)] backdrop-blur-md"
       aria-label="AWS Live Trace"
     >
-      <div className="mx-auto max-w-7xl px-4 md:px-8">
+      <div className="mx-auto max-w-[1600px] px-4 md:px-8">
         <button
           type="button"
           onClick={() => setOpen((o) => !o)}
