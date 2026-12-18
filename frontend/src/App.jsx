@@ -6,6 +6,7 @@ import AwsTraceDrawer from './components/AwsTraceDrawer.jsx'
 import PassengerMessageBox from './components/PassengerMessageBox.jsx'
 import DispatchLog, { toDispatchRow } from './components/DispatchLog.jsx'
 import AwsServiceStrip from './components/AwsServiceStrip.jsx'
+import RoutePlanner from './components/RoutePlanner.jsx'
 import { API_URL, analyzeTrip, fetchLiveMeteo, fetchRecentTrips } from './lib/api.js'
 import {
   CORRIDOR,
@@ -235,6 +236,23 @@ export default function App() {
     run(message ? { ...preset.inputs, passenger_message: message } : preset.inputs)
   }
 
+  // From the live fog map: run the full advice for the station it recommends, with its live fog.
+  const usePlan = ({ junction, junctionVis, train2Vis, mobility }) => {
+    const next = {
+      ...inputs,
+      junction_code: junction,
+      passenger_mobility: mobility,
+      override_visibility_m: junctionVis,
+      train2_visibility_m: train2Vis,
+    }
+    setActivePreset(null)
+    setPassengerMessage('')
+    setLinkNight(false)
+    setMeteo({ status: 'off', data: null, error: null })
+    setInputs(next)
+    run({ ...next, ...Object.fromEntries(NUMERIC_FIELDS.map((f) => [f.key, Number(next[f.key]) || 0])) })
+  }
+
   const askPassenger = (message) => {
     setPassengerMessage(message)
     run({ ...payload, passenger_message: message })
@@ -417,7 +435,10 @@ export default function App() {
           </div>
         </div>
 
-        {/* 2. How it worked it out */}
+        {/* 2. Live fog map and route recommendation */}
+        <RoutePlanner onUsePlan={usePlan} />
+
+        {/* 3. How it worked it out */}
         <section aria-labelledby="how-title" className="space-y-4 pt-4">
           <div>
             <h2 id="how-title" className="text-xl font-bold text-slate-50">How FogShield worked it out</h2>
@@ -574,7 +595,7 @@ export default function App() {
           </div>
         </section>
 
-        {/* 3. Proof it runs on AWS */}
+        {/* 4. Proof it runs on AWS */}
         <section aria-labelledby="aws-title" className="space-y-4 pt-4">
           <div>
             <h2 id="aws-title" className="text-xl font-bold text-slate-50">Running on AWS</h2>
