@@ -28,6 +28,27 @@ fog at 2 AM is dangerous for older people.
    AI may say yes. The safety rule `forbid-unsafe-sprint` blocks that, and the advice becomes: get off
    at Ghaziabad.
 
+## Live fog map
+
+A tilted 3D map of the line (MapLibre GL with free OpenFreeMap tiles, no API key). The browser
+fetches live visibility and the next 12 hours of forecast for all five stations from Open-Meteo in
+one request. Each station gets a fog column: the thicker the fog, the taller and redder it is, and
+a slider moves through the forecast hours.
+
+You give your trip (from, to, where you planned to change, and whether the passenger can walk
+fast). FogShield looks at the lowest visibility each station reaches in the next 12 hours and
+recommends one of:
+
+- **Change where you planned**, if that station stays clear enough (200 m for an elderly passenger,
+  100 m for someone who can walk fast; 100 m is also the Cedar limit for running).
+- **Get off or change earlier**, at the nearest station before it that stays clear enough.
+- **Stay on the train**, if every earlier station is in thick fog too.
+
+"Get full advice" then runs the normal advice card for the recommended station with its live
+visibility. **Sample foggy night** swaps in a modelled night (fog thickest around Delhi) for demos
+when the real night is clear. The logic is in `frontend/src/lib/routeAdvisor.js` with tests in
+`routeAdvisor.test.js` (`npm test`).
+
 ## How the safety check works
 
 The AI (a Strands agent on Amazon Bedrock) suggests an action and writes the advice in English and
@@ -105,6 +126,8 @@ React app (Amplify) ── POST /analyze ──> API Gateway HTTP API ──> La
 | `frontend/src/App.jsx` | Page layout and state |
 | `frontend/src/components/` | Corridor map, rescue card, passenger message box, dispatch log, trace bar |
 | `frontend/src/lib/fogshieldEngine.js` | Browser copy of the engine and policies, used when no API URL is set |
+| `frontend/src/lib/routeAdvisor.js` | Live fog map recommendation: safest station to change or get off |
+| `frontend/src/components/FogMap3D.jsx` | 3D map (MapLibre GL, lazy-loaded) |
 | `amplify.yml` | Amplify build settings for `frontend/` |
 
 ## API

@@ -11,7 +11,14 @@
 - Weather data by [Open-Meteo.com](https://open-meteo.com/), licensed under
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
+## Maps
+- Map tiles and style by [OpenFreeMap](https://openfreemap.org/), using
+  [OpenMapTiles](https://openmaptiles.org/) and map data © [OpenStreetMap](https://www.openstreetmap.org/copyright)
+  contributors (ODbL)
+- Shaded relief from [Natural Earth](https://www.naturalearthdata.com/) (public domain)
+
 ## Libraries
+- MapLibre GL JS (BSD-3-Clause)
 - React, React DOM (MIT)
 - Vite, @vitejs/plugin-react (MIT)
 - Tailwind CSS, PostCSS, Autoprefixer (MIT)

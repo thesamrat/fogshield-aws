@@ -26,6 +26,9 @@ person.
   answer in English and Hindi. Every suggestion is checked against four safety rules written in Cedar.
   If a rule forbids it, for example running for an elderly passenger in fog under 100 m, the AI is
   overruled and the screen shows what it said and which rule blocked it.
+- **Live fog map.** A tilted 3D map of the line with a fog column at each station, built from live
+  Open-Meteo visibility and the next 12 hours of forecast. Give it your trip and it recommends the
+  safest station to change trains or get off at, and when the fog peaks.
 - **The numbers behind it.** The chance of making the connection, the extra delay that tracking
   misses, how late the connecting train is, and what would change the answer.
 - **For the family.** A voice readout in English or Hindi, and a ready-made WhatsApp or SMS update.
