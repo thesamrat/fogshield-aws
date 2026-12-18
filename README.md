@@ -1,11 +1,42 @@
-# FogShield OS
+# FogShield
 
-Connection planner for night trains on the Varanasi (BSB) → Prayagraj (PRYJ) → Kanpur (CNB) →
-Ghaziabad (GZB) → New Delhi (NDLS) line during winter fog. Given a delayed train and a connection
-at a junction, it tells the passenger whether to stay put, change platforms quickly, or get off one
-station early. Every recommendation is checked against a Cedar policy before it is shown.
+At 2 AM in winter fog, FogShield tells rail passengers whether to **wait**, **run** or **get off
+early**. The advice comes from AI that is checked against safety rules, so it can never tell an
+elderly passenger to run in thick fog.
 
-## How it decides
+## The problem
+
+Every December, fog makes night trains in North India hours late. A passenger travelling from
+Varanasi to New Delhi with a connection at the end has three choices when their train falls behind:
+
+| Answer | When it's right |
+|---|---|
+| **Wait** | The connecting train is stuck in the same fog, so it is late too |
+| **Run** | There is just enough time, the passenger can walk fast, and visibility is safe |
+| **Get off early** | The connection is lost; leave one station before (New Delhi → Ghaziabad) and continue by bus or train |
+
+It's hard to choose because train tracking stops updating in fog (the train is later than it
+looks), nobody tells you the connecting train is late too, and running across platforms in thick
+fog at 2 AM is dangerous for older people.
+
+## Two stories
+
+1. **Your connection is late too → Wait.** The train is 85 min late, but the connecting train is in
+   the same fog and about 76 min late as well. Chance of making it: 76%. Don't cancel.
+2. **Elderly passenger in thick fog → Get off early.** The train is 95 min late, visibility at New Delhi is
+   55 m, and the connecting train is on time. The passenger asks "should I run to Platform 14?". The
+   AI may say yes. The safety rule `forbid-unsafe-sprint` blocks that, and the advice becomes: get off
+   at Ghaziabad.
+
+## How the safety check works
+
+The AI (a Strands agent on Amazon Bedrock) suggests an action and writes the advice in English and
+Hindi. Before anything is shown, the action is checked against a small rulebook written in Cedar,
+an open-source policy language from AWS. If a rule forbids it, FogShield moves to the next safe
+option. **The AI suggests, the rules decide.** In the code the three answers are the Cedar actions
+`HOLD` (wait), `SPRINT` (run) and `UPSTREAM_BAILOUT` (get off early).
+
+## How the numbers work
 
 **Hidden creep.** Live train positions often stop updating in dense fog. The engine adds extra delay
 based on how stale the position is: 55% of the staleness when junction visibility is under 150 m,
@@ -39,8 +70,9 @@ below 55%. This is searched one minute at a time, because extra Train 1 delay al
 delay when both trains share the fog. It also says whether Train 2 leaving the fog would break the
 hold. For `SPRINT` and `UPSTREAM_BAILOUT` it gives `needed_domino_delay_mins`, how late Train 2 would
 have to run for the connection to reach 55%. The buffer is linear in Train 2 delay, so this is
-exact. Demo 1 gives "HOLD holds unless Train 1 loses 56+ more min or Train 2 clears the fog.";
-Demo 2 gives "Bail-out stands unless Train 2 runs 86+ min late (expected now: 0 min)."
+exact. Story 1 gives "Waiting stays the right call unless your train loses 56+ more min or your
+connecting train gets out of the fog." Story 2 gives "Getting off early stays the safer plan unless
+your connecting train runs 86+ min late (it is on time now)."
 
 **Strands agent.** The Lambda also runs a Strands agent on Amazon Bedrock with two tools,
 `check_cedar_safety_policy` and `get_upstream_bailout_options`. The agent writes the rescue text in
@@ -225,18 +257,20 @@ copy answers and the page shows the error.
 
 The time slider (10:00 PM to 4:00 AM) sets Train 1 delay, GPS staleness, junction visibility and
 Train 2 visibility together, from a clear evening (HOLD) through mist at midnight (at risk) to a 55 m
-fog wall at 2:30 AM (bail out at GZB). **Live Open-Meteo Telemetry** replaces the modelled
+fog wall at 2:30 AM (bail out at GZB). **Use real weather now** replaces the modelled
 visibility with current readings for all five stations, fetched from the browser; editing a
 visibility field turns it off again.
 
-Above the rescue card, the passenger message box sends a question with the trip. The one-click
-example runs Demo 2 and shows the chain Proposed: SPRINT → Cedar DENY: forbid-unsafe-sprint →
-Enforced: UPSTREAM_BAILOUT at GZB. The card shows the decision boundary under the verdict, a
-**View Cedar Evaluation** toggle with the raw `cedar_audit`, and **Speak alert** buttons that read
-the English or Hindi instruction aloud with the browser's speech engine (`en-IN` / `hi-IN`).
-**Recent Dispatches** lists `GET /trips` from DynamoDB when an API URL is set, and refreshes after
-each run. Without an API URL, or if that call fails, it lists the runs from the current browser
-session.
+The page has three parts. The top is the story: two story buttons, a box for the passenger's own
+question, and the answer card. The card shows the answer, the safety check (for example "AI
+suggested: Run → Safety rules: NOT ALLOWED (forbid-unsafe-sprint) → Final advice: Get off early at
+GZB"), the AI's blocked reply if there was one, the advice in English and Hindi with **Speak alert**
+buttons (`en-IN` / `hi-IN`), a message for family, and a "Why this advice" section with the numbers,
+what would change the answer, and the Cedar evaluation (`cedar_audit`). The middle, "How FogShield
+worked it out", has the route map, the night slider and the trip details. The bottom, "Running on
+AWS", shows which AWS pieces the last request used and the recent advice saved in DynamoDB
+(`GET /trips`). Without an API URL, or if that call fails, it lists the runs from the current
+browser session.
 
 AWS Amplify: connect the repository, mark it as a monorepo with `frontend` as the app root, and add
 `VITE_API_URL` under environment variables. The value is read at build time, so redeploy after

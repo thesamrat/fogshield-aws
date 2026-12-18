@@ -1,31 +1,34 @@
-# FogShield OS: writeup
+# FogShield: writeup
+
+**At 2 AM in winter fog, FogShield tells rail passengers whether to wait, run or get off early. The
+advice comes from AI that is checked against safety rules, so it can never tell an elderly passenger
+to run in thick fog.**
 
 ## The problem
 
-Every winter, dense fog across the Indo-Gangetic plain slows trains between Varanasi and New Delhi
-by hours. Passengers with a connection get stuck making a decision at 2 AM with almost no
-information: the live position of their train stops updating in fog, the station announcements say
-nothing about the connecting train, and the obvious move, running across platforms to try to make
-it, is the dangerous one for an elderly traveller in 55 m visibility.
+Every December, thick fog makes night trains in North India hours late. Picture someone travelling
+overnight from Varanasi to New Delhi with a connecting train at the end. At 2 AM their train is 1.5
+hours behind, and they have three choices: wait and hope the connection is late too, run across
+platforms the moment they arrive, or get off one station early at Ghaziabad and continue from there.
 
-FogShield is for that passenger, and for the family member on the phone with them. It answers one
-question: stay on the train, change platforms quickly, or get off one station early.
+It's a hard call. Train tracking stops updating in fog, so the train is later than it looks. Nobody
+tells you that the connecting train is stuck in the same fog, which often means waiting is the right
+answer. And running across platforms in thick fog at 2 AM is dangerous, especially for an older
+person.
 
 ## What we built
 
-- **Corridor model.** Five junctions (BSB, PRYJ, CNB, GZB, NDLS) with transfer times. It adds hidden
-  delay when GPS data goes stale in fog and accounts for the connecting train being stuck in the same
-  fog. That second effect is why "don't cancel, wait" is often the right answer.
-- **Cedar safety policies.** Four rules in `fog_safety.cedar`. The important one forbids a platform
-  sprint for elderly passengers, below 100 m visibility, or with less than 12 minutes to spare.
-- **AI agent with a hard limit.** A Strands agent on Amazon Bedrock reads the trip and the
-  passenger's own question, and writes the answer in English and Hindi. Whatever action it proposes
-  is checked against Cedar. If Cedar denies it, the agent is overruled and the screen shows what it
-  said and which policy blocked it.
-- **Decision boundary.** Each verdict says what would have to change for it to flip, for example
-  "HOLD holds unless Train 1 loses 56+ more min or Train 2 clears the fog."
-- **Passenger-facing output.** A bilingual rescue card, a voice readout in English or Hindi, and a
-  one-tap WhatsApp/SMS update for family.
+- **Two stories that show the idea.** "Your connection is late too → Wait" and "Elderly passenger in
+  thick fog → Get off early".
+- **A question box.** A passenger can ask in their own words, such as "68yo, knee pain, 55m fog:
+  should I run to Platform 14?".
+- **AI with a safety check.** A Strands agent on Amazon Bedrock suggests what to do and writes the
+  answer in English and Hindi. Every suggestion is checked against four safety rules written in Cedar.
+  If a rule forbids it, for example running for an elderly passenger in fog under 100 m, the AI is
+  overruled and the screen shows what it said and which rule blocked it.
+- **The numbers behind it.** The chance of making the connection, the extra delay that tracking
+  misses, how late the connecting train is, and what would change the answer.
+- **For the family.** A voice readout in English or Hindi, and a ready-made WhatsApp or SMS update.
 
 ## Where AWS fits
 
@@ -35,7 +38,7 @@ question: stay on the train, change platforms quickly, or get off one station ea
 | Amazon API Gateway (HTTP API) | `POST /analyze`, `GET /trips` |
 | AWS Lambda (Python 3.12) | Runs the corridor model, Cedar and the agent |
 | Strands Agents + Amazon Bedrock | The agent and its two tools (Cedar check, bail-out lookup) |
-| Cedar (open source, by AWS) | Policy evaluation inside Lambda via `cedarpy` |
+| Cedar (open source, by AWS) | The safety rules, checked inside Lambda with `cedarpy` |
 | Amazon DynamoDB | Every dispatch saved to `FogShieldTrips`; the app lists recent ones |
 | AWS Amplify | Hosts the React app |
 
