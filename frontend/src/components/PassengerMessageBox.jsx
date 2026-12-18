@@ -20,7 +20,7 @@ export default function PassengerMessageBox({ sentMessage, onSend, onPanicPill, 
     <section className="panel p-4" aria-labelledby="passenger-msg-title">
       <div className="flex items-center justify-between gap-2">
         <p id="passenger-msg-title" className="eyebrow flex items-center gap-2">
-          <MessageSquareText className="h-3.5 w-3.5 text-signal-cyan" aria-hidden="true" /> 2 AM passenger message
+          <MessageSquareText className="h-3.5 w-3.5 text-signal-cyan" aria-hidden="true" /> Or ask like a passenger would
         </p>
         {sentMessage && (
           <button
@@ -45,7 +45,7 @@ export default function PassengerMessageBox({ sentMessage, onSend, onPanicPill, 
         disabled={loading}
         className="mt-2.5 w-full rounded-xl border border-amber-300/40 bg-amber-300/[0.07] px-3 py-2 text-left text-[13px] leading-snug text-amber-100 transition duration-300 ease-out hover:border-amber-300/70 hover:bg-amber-300/[0.12] active:scale-[0.99] disabled:cursor-wait disabled:opacity-60"
       >
-        <span className="mr-1.5 font-mono text-[11px] font-bold tracking-[0.14em] text-amber-300">TRY · DEMO 2</span>
+        <span className="mr-1.5 font-mono text-[11px] font-bold tracking-[0.14em] text-amber-300">TRY THIS</span>
         “{PANIC_MESSAGE}”
       </button>
 
@@ -71,7 +71,7 @@ export default function PassengerMessageBox({ sentMessage, onSend, onPanicPill, 
         </button>
       </form>
       <p className="mt-1.5 font-mono text-[11px] text-slate-500">
-        Treated as untrusted text. The agent answers it, and Cedar still checks whatever it proposes.
+        The AI answers your question, but the safety rules check its advice before you see it.
       </p>
     </section>
   )

@@ -16,16 +16,16 @@ import {
 const EASE = 'cubic-bezier(0.16, 1, 0.3, 1)'
 
 export const TONE = {
-  hold: { accent: '#34D399', status: 'CONNECTION SAFE', bar: 'rgba(52,211,153,0.16)' },
-  caution: { accent: '#FBBF24', status: 'CONNECTION AT RISK', bar: 'rgba(251,191,36,0.16)' },
-  bailout: { accent: '#F43F5E', status: 'CONNECTION LOST · REROUTE', bar: 'rgba(244,63,94,0.18)' },
-  idle: { accent: '#5EEAD4', status: 'STANDBY', bar: 'rgba(94,234,212,0.1)' },
+  hold: { accent: '#34D399', status: 'YOU WILL LIKELY MAKE IT', bar: 'rgba(52,211,153,0.16)' },
+  caution: { accent: '#FBBF24', status: 'TIGHT CONNECTION', bar: 'rgba(251,191,36,0.16)' },
+  bailout: { accent: '#F43F5E', status: 'YOU WILL LIKELY MISS IT · CHANGE PLAN', bar: 'rgba(244,63,94,0.18)' },
+  idle: { accent: '#5EEAD4', status: 'READY', bar: 'rgba(94,234,212,0.1)' },
 }
 
 const VERDICT = {
-  HOLD: { label: 'HOLD', sub: 'Stay on board. Do not cancel.', bg: '#34D399', fg: '#04150E' },
-  SPRINT: { label: 'SPRINT', sub: 'Fast platform change, cleared by Cedar', bg: '#FBBF24', fg: '#1A1204' },
-  UPSTREAM_BAILOUT: { label: 'BAIL OUT', sub: 'Get off one station early', bg: '#F43F5E', fg: '#FFF1F2' },
+  HOLD: { label: 'Wait', sub: 'Stay on the train. Don’t cancel.', bg: '#34D399', fg: '#04150E' },
+  SPRINT: { label: 'Run', sub: 'Change platforms quickly. The safety rules allow it.', bg: '#FBBF24', fg: '#1A1204' },
+  UPSTREAM_BAILOUT: { label: 'Get off early', sub: 'Leave one station before and continue from there', bg: '#F43F5E', fg: '#FFF1F2' },
 }
 
 async function copyText(text) {
@@ -133,14 +133,14 @@ function CedarPanel({ trace, audit, where, agent, model }) {
       <div className="flex items-start gap-3">
         <CedarSeal />
         <div className="min-w-0 flex-1">
-          <p className="eyebrow !text-emerald-300/90">Cedar safety policy check</p>
+          <p className="eyebrow !text-emerald-300/90">Safety rules check (Cedar)</p>
           <p className="mt-0.5 font-mono text-[11.5px] text-slate-400">
             fog_safety.cedar · {where === 'LIVE_AWS' ? 'cedarpy in AWS Lambda' : 'browser mirror (local preview)'}
           </p>
           <p className="mt-0.5 font-mono text-[11.5px] text-slate-400">
-            proposals from:{' '}
+            suggestions from:{' '}
             <span className={agent === 'strands_bedrock' ? 'text-emerald-300' : 'text-slate-300'}>
-              {agent === 'strands_bedrock' ? `Strands agent on Bedrock · ${model ?? ''}` : 'rule engine'}
+              {agent === 'strands_bedrock' ? `AI agent (Strands on Bedrock) · ${model ?? ''}` : 'FogShield’s own calculation'}
             </span>
           </p>
           <ol className="mt-3 space-y-1.5">
@@ -150,13 +150,13 @@ function CedarPanel({ trace, audit, where, agent, model }) {
                 <li key={`${t.proposed_action}-${i}`}>
                   {i > 0 && (
                     <div className="flex items-center gap-1.5 py-0.5 pl-3 font-mono text-[11px] text-slate-500" aria-hidden="true">
-                      <ArrowDown className="h-3 w-3" /> {trace[i - 1].cedar_decision === 'DENY' ? 'policy pivot' : 're-check'}
+                      <ArrowDown className="h-3 w-3" /> {trace[i - 1].cedar_decision === 'DENY' ? 'not allowed, so try the next option' : 'checked again'}
                     </div>
                   )}
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                     {allow ? (
                       <span className="inline-flex items-center gap-1.5 rounded-md bg-emerald-400 px-2 py-1 font-mono text-[11.5px] font-extrabold text-emerald-950 shadow-[0_0_18px_rgba(52,211,153,0.35)]">
-                        <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" /> ALLOW: {t.proposed_action}
+                        <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" /> ALLOWED: {ACTION_LABEL[t.proposed_action] ?? t.proposed_action}
                       </span>
                     ) : (
                       <span className="inline-block animate-stamp rounded-[4px] border-[2.5px] border-rose-500 px-2 py-0.5 font-mono text-sm font-black tracking-[0.2em] text-rose-400 [text-shadow:0_0_10px_rgba(244,63,94,0.5)]">
@@ -183,7 +183,7 @@ function CedarPanel({ trace, audit, where, agent, model }) {
   )
 }
 
-const ACTION_LABEL = { HOLD: 'HOLD', SPRINT: 'SPRINT', UPSTREAM_BAILOUT: 'UPSTREAM_BAILOUT' }
+export const ACTION_LABEL = { HOLD: 'Wait', SPRINT: 'Run', UPSTREAM_BAILOUT: 'Get off early' }
 
 /** Proposed -> Cedar decision -> Enforced, straight from cedar_audit. */
 function Interception({ audit, bailoutCode }) {
@@ -191,21 +191,21 @@ function Interception({ audit, bailoutCode }) {
   const where = audit.enforced_action === 'UPSTREAM_BAILOUT' && bailoutCode ? ` at ${bailoutCode}` : ''
   const step = 'rounded-md px-2 py-1 font-mono text-[11px] font-bold'
   return (
-    <div className="flex flex-wrap items-center gap-1.5" aria-label="Cedar interception">
+    <div className="flex flex-wrap items-center gap-1.5" aria-label="Safety check">
       <span className={`${step} bg-white/5 text-slate-200 ring-1 ring-white/10`}>
-        <span className="font-normal text-slate-400">Proposed{audit.proposed_by === 'strands-agent' ? ' by AI agent' : ''}: </span>
+        <span className="font-normal text-slate-400">{audit.proposed_by === 'strands-agent' ? 'AI suggested' : 'First idea'}: </span>
         {ACTION_LABEL[audit.action_proposed] ?? audit.action_proposed}
       </span>
       <span className="inline-flex items-center gap-1.5">
       <ArrowRight className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
       <span className={`${step} ${denied ? 'bg-rose-500/15 text-rose-300 ring-1 ring-rose-500/50' : 'bg-emerald-400/15 text-emerald-300 ring-1 ring-emerald-400/40'}`}>
-        Cedar {audit.decision}: <span className="font-normal">{audit.policy_id}</span>
+        Safety rules: {denied ? 'NOT ALLOWED' : 'OK'} <span className="font-normal opacity-80">({audit.policy_id})</span>
       </span>
       </span>
       <span className="inline-flex items-center gap-1.5">
       <ArrowRight className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
       <span className={`${step} bg-emerald-400 text-emerald-950`}>
-        Enforced: {audit.enforced_action}
+        Final advice: {ACTION_LABEL[audit.enforced_action] ?? audit.enforced_action}
         {where}
       </span>
       </span>
@@ -213,22 +213,21 @@ function Interception({ audit, bailoutCode }) {
   )
 }
 
-function PassengerExchange({ message, reply, audit, bailoutCode, rejected }) {
+function PassengerExchange({ message, reply, rejected }) {
   return (
     <section aria-label="Passenger question and answer" className="space-y-2.5 rounded-xl border border-amber-300/25 bg-amber-300/[0.04] p-4">
-      <p className="eyebrow !text-amber-300/90">Passenger asked</p>
+      <p className="eyebrow !text-amber-300/90">The passenger asked</p>
       <p className="rounded-lg rounded-tl-none bg-white/[0.06] px-3 py-2 text-[14px] leading-snug text-slate-100">“{message}”</p>
       {rejected?.passenger_reply && (
         <div className="rounded-lg border border-rose-500/40 bg-rose-500/[0.07] px-3 py-2">
           <p className="font-mono text-[11px] font-bold tracking-[0.12em] text-rose-300">
-            AI AGENT SAID · BLOCKED BY CEDAR ({rejected.policy_id})
+            THE AI SAID THIS · BLOCKED BY THE SAFETY RULES
           </p>
           <p className="mt-1 text-[14px] leading-snug text-rose-200/80 line-through decoration-rose-400/80">
             “{rejected.passenger_reply}”
           </p>
         </div>
       )}
-      {audit && <Interception audit={audit} bailoutCode={bailoutCode} />}
       {reply && (
         <div className="space-y-1 rounded-lg rounded-tr-none border border-signal-cyan/25 bg-signal-cyan/[0.06] px-3 py-2">
           <p className="text-[14px] font-semibold leading-snug text-slate-50">{reply.english}</p>
@@ -236,7 +235,7 @@ function PassengerExchange({ message, reply, audit, bailoutCode, rejected }) {
             {reply.hindi}
           </p>
           <p className="font-mono text-[11px] text-slate-500">
-            answered by {reply.source === 'strands-agent' ? 'Strands agent on Bedrock (Cedar-checked)' : 'rule engine (Cedar-checked)'}
+            answered by {reply.source === 'strands-agent' ? 'the AI agent, after the safety check' : 'FogShield, after the safety check'}
           </p>
         </div>
       )}
@@ -374,13 +373,13 @@ export default function RescueCard({ result, tone = 'idle' }) {
           <span className="h-2 w-2 rounded-full" style={{ background: t.accent, boxShadow: `0 0 10px ${t.accent}` }} aria-hidden="true" />
           {t.status}
         </span>
-        <span className="truncate font-mono text-[11.5px] text-slate-400">NR DISPATCH · {trip}</span>
+        <span className="truncate font-mono text-[11.5px] text-slate-400">trip {trip}</span>
       </div>
 
       <div className="space-y-4 px-6 py-5">
         <header className="flex items-center justify-between gap-4">
           <div className="min-w-0">
-            <p className="eyebrow">2 AM rescue card</p>
+            <p className="eyebrow">What to do now</p>
             <h2 id="rescue-title" className="mt-1.5">
               <span
                 className="inline-block whitespace-nowrap rounded-lg px-3.5 py-1 font-display text-3xl font-bold tracking-tight transition-colors duration-300 ease-out"
@@ -394,64 +393,20 @@ export default function RescueCard({ result, tone = 'idle' }) {
           <SurvivalRing value={p.survival_probability} color={t.accent} />
         </header>
 
-        {p.sensitivity?.tipping_point_summary && (
-          <div
-            className="flex items-start gap-2.5 rounded-lg border-l-2 bg-white/[0.03] px-3 py-2"
-            style={{ borderColor: t.accent }}
-            aria-label="Decision boundary"
-          >
-            <Crosshair className="mt-0.5 h-4 w-4 shrink-0" style={{ color: t.accent }} aria-hidden="true" />
-            <p className="text-[13.5px] leading-snug text-slate-200">
-              <span className="mr-1.5 font-mono text-[11px] font-bold tracking-[0.14em] text-slate-400">DECISION BOUNDARY</span>
-              {p.sensitivity.tipping_point_summary}
-            </p>
-          </div>
-        )}
+        {result.cedar_audit && <Interception audit={result.cedar_audit} bailoutCode={card.bailout?.bailout_code} />}
 
         {result.passenger_message && (
-          <PassengerExchange
-            message={result.passenger_message}
-            reply={card.passenger_reply}
-            audit={result.cedar_audit}
-            bailoutCode={card.bailout?.bailout_code}
-            rejected={result.agent_rejected}
-          />
+          <PassengerExchange message={result.passenger_message} reply={card.passenger_reply} rejected={result.agent_rejected} />
         )}
 
-        <CedarPanel
-          trace={result.cedar_trace}
-          audit={result.cedar_audit}
-          where={result.aws_trace?.mode}
-          agent={result.aws_trace?.agent_mode ?? result.agent_mode}
-          model={result.aws_trace?.bedrock_model_id}
-        />
-
-        <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Corridor physics">
-          {[
-            ['HIDDEN FOG DELAY', `+${p.hidden_creep_mins}m`, '#FBBF24'],
-            ['TRAIN 2 ALSO LATE', `+${p.train2_domino_delay_mins}m`, p.train2_domino_delay_mins > 0 ? '#34D399' : '#E2E8F0'],
-            ['TIME TO CHANGE', `${p.effective_buffer_mins}m`, p.effective_buffer_mins < p.transfer_mins ? '#FB7185' : '#E2E8F0'],
-            ['WALK NEEDED', `${p.transfer_mins}m`, '#E2E8F0'],
-          ].map(([k, val, color]) => (
-            <div key={k} className="rounded-lg border border-white/[0.07] bg-obsidian px-3 py-2">
-              <dt className="font-mono text-[11.5px] tracking-[0.14em] text-slate-500">{k}</dt>
-              <dd className="font-mono text-base font-bold tabular-nums" style={{ color }}>
-                {val}
-              </dd>
-            </div>
-          ))}
-        </dl>
-
-        <div className="perforation" aria-hidden="true" />
-
         <div className="grid gap-3">
-          <section aria-label="English action" className="rounded-xl border border-white/[0.08] bg-obsidian/70 p-4">
+          <section aria-label="English advice" className="rounded-xl border border-white/[0.08] bg-obsidian/70 p-4">
             <p className="eyebrow mb-1.5 flex items-center gap-2">
               <span className="rounded bg-white/10 px-1.5 py-0.5 text-slate-200">EN</span> English
             </p>
             <p className="text-[15.5px] leading-relaxed text-slate-50">{card.english_action}</p>
           </section>
-          <section aria-label="Hindi action" lang="hi" className="rounded-xl border border-white/[0.08] bg-obsidian/70 p-4">
+          <section aria-label="Hindi advice" lang="hi" className="rounded-xl border border-white/[0.08] bg-obsidian/70 p-4">
             <p className="eyebrow mb-1.5 flex items-center gap-2">
               <span className="rounded bg-white/10 px-1.5 py-0.5 text-slate-200">HI</span>
               <span className="font-hindi normal-case tracking-normal">हिंदी</span>
@@ -461,9 +416,8 @@ export default function RescueCard({ result, tone = 'idle' }) {
           <VoiceDispatch english={card.english_action} hindi={card.hindi_action} />
         </div>
 
-
         <section className="rounded-xl border border-white/[0.08] bg-obsidian/70 p-4" aria-label="Family update message">
-          <p className="eyebrow mb-1.5">Family WhatsApp / SMS</p>
+          <p className="eyebrow mb-1.5">Message for family</p>
           <p className="mb-3 text-sm leading-relaxed text-slate-200">{sms}</p>
           <div className="flex flex-wrap gap-2">
             <ActionButton
@@ -497,6 +451,50 @@ export default function RescueCard({ result, tone = 'idle' }) {
           <span className="sr-only" aria-live="polite">
             {copied ? 'Family update copied to clipboard' : ''}
           </span>
+        </section>
+
+        <div className="perforation" aria-hidden="true" />
+
+        <section aria-labelledby="why-title" className="space-y-3">
+          <h3 id="why-title" className="text-base font-bold text-slate-100">Why this advice</h3>
+
+          <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="The numbers behind it">
+            {[
+              ['Extra delay tracking misses', `+${p.hidden_creep_mins} min`, '#FBBF24'],
+              ['Connecting train also late', `+${p.train2_domino_delay_mins} min`, p.train2_domino_delay_mins > 0 ? '#34D399' : '#E2E8F0'],
+              ['Time to change trains', `${p.effective_buffer_mins} min`, p.effective_buffer_mins < p.transfer_mins ? '#FB7185' : '#E2E8F0'],
+              ['Walk between platforms', `${p.transfer_mins} min`, '#E2E8F0'],
+            ].map(([k, val, color]) => (
+              <div key={k} className="rounded-lg border border-white/[0.07] bg-obsidian px-3 py-2">
+                <dt className="text-[12.5px] leading-tight text-slate-400">{k}</dt>
+                <dd className="mt-1 font-mono text-base font-bold tabular-nums" style={{ color }}>
+                  {val}
+                </dd>
+              </div>
+            ))}
+          </dl>
+
+          {p.sensitivity?.tipping_point_summary && (
+            <div
+              className="flex items-start gap-2.5 rounded-lg border-l-2 bg-white/[0.03] px-3 py-2"
+              style={{ borderColor: t.accent }}
+              aria-label="What would change this advice"
+            >
+              <Crosshair className="mt-0.5 h-4 w-4 shrink-0" style={{ color: t.accent }} aria-hidden="true" />
+              <p className="text-[14px] leading-snug text-slate-200">
+                <span className="mr-1.5 font-bold text-slate-100">What would change this:</span>
+                {p.sensitivity.tipping_point_summary}
+              </p>
+            </div>
+          )}
+
+          <CedarPanel
+            trace={result.cedar_trace}
+            audit={result.cedar_audit}
+            where={result.aws_trace?.mode}
+            agent={result.aws_trace?.agent_mode ?? result.agent_mode}
+            model={result.aws_trace?.bedrock_model_id}
+          />
         </section>
       </div>
     </article>

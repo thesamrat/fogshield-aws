@@ -24,9 +24,9 @@ const H = 380
 
 // Indian Railways colour-light signal aspects
 const ASPECT = {
-  dense: { lamp: '#F43F5E', label: 'RED', desc: '< 100 m' },
-  moderate: { lamp: '#FBBF24', label: 'AMBER', desc: '< 200 m' },
-  clear: { lamp: '#34D399', label: 'GREEN', desc: '≥ 200 m' },
+  dense: { lamp: '#F43F5E', label: 'Thick fog', desc: '< 100 m' },
+  moderate: { lamp: '#FBBF24', label: 'Mist', desc: '< 200 m' },
+  clear: { lamp: '#34D399', label: 'Clear', desc: '≥ 200 m' },
 }
 
 const EASE = 'cubic-bezier(0.16, 1, 0.3, 1)'
@@ -108,7 +108,7 @@ function HeadlightGauge({ visibilityM }) {
         <circle r="4" fill="#F8FAFC" />
       </svg>
       <div>
-        <div className="font-mono text-[11.5px] font-semibold tracking-[0.18em] text-slate-400">HEADLIGHT VIS</div>
+        <div className="font-mono text-[11.5px] font-semibold tracking-[0.18em] text-slate-400">VISIBILITY AT TRAIN</div>
         <div className="font-mono text-sm font-bold tabular-nums" style={{ color }}>
           {visibilityM} m
         </div>
@@ -209,9 +209,9 @@ export default function CorridorVisual({
     <section className="panel p-4 md:p-5" aria-labelledby="corridor-title">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div>
-          <p className="eyebrow">Corridor twin · NR fog-control</p>
+          <p className="eyebrow">Route map</p>
           <h2 id="corridor-title" className="mt-0.5 text-lg font-bold text-slate-50">
-            <span className="font-mono">BSB</span> → <span className="font-mono">NDLS</span> live signal schematic
+            Varanasi → New Delhi, with fog at each station
           </h2>
         </div>
         <ul className="flex flex-wrap gap-3" aria-label="Signal aspect legend">
@@ -345,7 +345,7 @@ export default function CorridorVisual({
                 role="button"
                 tabIndex={0}
                 aria-pressed={isJunction}
-                aria-label={`${s.name} (${s.code}), visibility ${s.visibilityM} metres, ${aspect.label.toLowerCase()} aspect${isJunction ? ', selected transfer junction' : ''}${isBailout ? ', recommended bail-out station' : ''}`}
+                aria-label={`${s.name} (${s.code}), visibility ${s.visibilityM} metres, ${aspect.label.toLowerCase()}${isJunction ? ', where you change trains' : ''}${isBailout ? ', get off here' : ''}`}
                 onClick={() => onJunctionChange(s.code)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
@@ -414,7 +414,7 @@ export default function CorridorVisual({
                     <rect x="-64" y="-14" width="128" height="26" rx="5" fill={tagColor} />
                     <path d={`M -6 12 L 0 19 L 6 12 Z`} fill={tagColor} />
                     <text textAnchor="middle" y="4.5" fontFamily="JetBrains Mono, monospace" fontSize="12.5" fontWeight="800" letterSpacing="1" fill="#0B0F17">
-                      {isBailout ? 'DEBOARD HERE' : 'HOLD · STAY'}
+                      {isBailout ? 'GET OFF HERE' : 'STAY ON TRAIN'}
                     </text>
                   </g>
                 )}
@@ -430,7 +430,7 @@ export default function CorridorVisual({
           </div>
           <div className="flex items-center gap-2">
             <div className="rounded-lg border border-white/10 bg-obsidian/75 px-2.5 py-1 backdrop-blur">
-              <div className="font-mono text-[11.5px] font-semibold tracking-[0.18em] text-slate-400">SIM NIGHT · IST</div>
+              <div className="font-mono text-[11.5px] font-semibold tracking-[0.18em] text-slate-400">SIMULATED NIGHT</div>
               <div className="font-mono text-base font-bold leading-none tabular-nums text-slate-50 sm:text-2xl">{stepToClock(step)}</div>
             </div>
             {liveMeteoActive && (
@@ -449,7 +449,7 @@ export default function CorridorVisual({
       {/* Compact HUD on phones */}
       <div className="mt-2 flex items-center justify-between gap-3 font-mono text-[11px] text-slate-300 sm:hidden">
         <span>FOG {Math.round(fogSeverity * 100)}%</span>
-        <span>HEADLIGHT {trainVisibility} m</span>
+        <span>VISIBILITY {trainVisibility} m</span>
       </div>
 
       {/* Night Fog Time-Lapse scrubber */}
@@ -465,7 +465,7 @@ export default function CorridorVisual({
         <div className="flex-1">
           <div className="mb-1.5 flex items-center justify-between">
             <label htmlFor="fog-scrubber" className="eyebrow flex items-center gap-1.5 !text-slate-300">
-              <Radio className="h-3.5 w-3.5 text-signal-cyan" aria-hidden="true" /> Night fog time-lapse
+              <Radio className="h-3.5 w-3.5 text-signal-cyan" aria-hidden="true" /> Night slider: watch the fog build
             </label>
             <span className="font-mono text-sm font-bold text-slate-50" aria-live="polite">
               {stepToLabel(step)}
@@ -505,7 +505,7 @@ export default function CorridorVisual({
           ))}
         </dl>
       )}
-      <p className="mt-2 text-[11px] text-slate-500">Tap a signal to make it the transfer junction.</p>
+      <p className="mt-2 text-[11px] text-slate-500">Tap a station to make it the place where you change trains.</p>
     </section>
   )
 }

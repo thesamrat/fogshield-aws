@@ -2,15 +2,15 @@ import { useState } from 'react'
 import { ChevronDown, Database, Loader2, MessageSquareText, RefreshCw } from 'lucide-react'
 
 const VERDICT_STYLE = {
-  HOLD: { label: 'HOLD', className: 'bg-emerald-400/15 text-emerald-300 ring-emerald-400/40' },
-  SPRINT: { label: 'SPRINT', className: 'bg-amber-300/15 text-amber-200 ring-amber-300/40' },
-  UPSTREAM_BAILOUT: { label: 'BAIL OUT', className: 'bg-rose-500/15 text-rose-300 ring-rose-500/40' },
+  HOLD: { label: 'Wait', className: 'bg-emerald-400/15 text-emerald-300 ring-emerald-400/40' },
+  SPRINT: { label: 'Run', className: 'bg-amber-300/15 text-amber-200 ring-amber-300/40' },
+  UPSTREAM_BAILOUT: { label: 'Get off early', className: 'bg-rose-500/15 text-rose-300 ring-rose-500/40' },
 }
 
 const AGENT_LABEL = {
-  strands_bedrock: 'Strands · Bedrock',
-  deterministic_fallback: 'rule engine',
-  local_preview: 'local preview',
+  strands_bedrock: 'AI on Bedrock',
+  deterministic_fallback: 'no AI (fallback)',
+  local_preview: 'browser preview',
 }
 
 function istTime(iso) {
@@ -40,7 +40,7 @@ export function toDispatchRow(item) {
 export default function DispatchLog({ rows, source, status, error, onRefresh, newestId }) {
   const [open, setOpen] = useState(true)
   const live = source === 'dynamodb'
-  const title = live ? 'Recent Dispatches (DynamoDB)' : 'Recent Dispatches (this session)'
+  const title = live ? 'Recent advice, saved in DynamoDB' : 'Recent advice (this browser only)'
 
   return (
     <section className="panel overflow-hidden" aria-labelledby="dispatch-log-title">
@@ -76,7 +76,7 @@ export default function DispatchLog({ rows, source, status, error, onRefresh, ne
         <div className="overflow-hidden">
           <div className="border-t border-white/[0.07] px-4 pb-3 pt-2">
             <p className="mb-2 font-mono text-[11px] text-slate-500">
-              {live ? 'GET /trips · table FogShieldTrips · newest first' : 'LOCAL_PREVIEW · kept in memory, nothing persisted'}
+              {live ? 'GET /trips · table FogShieldTrips · newest first' : 'Preview mode: kept in this browser, not saved anywhere'}
             </p>
             {error && (
               <p role="alert" className="mb-2 font-mono text-[11.5px] text-rose-300">
@@ -84,7 +84,7 @@ export default function DispatchLog({ rows, source, status, error, onRefresh, ne
               </p>
             )}
             {rows.length === 0 ? (
-              <p className="py-3 text-center text-sm text-slate-500">No dispatches yet. Run the co-pilot to log one.</p>
+              <p className="py-3 text-center text-sm text-slate-500">Nothing yet. Pick a story to create one.</p>
             ) : (
               <ul className="space-y-1" aria-live="polite">
                 {rows.map((r, i) => {

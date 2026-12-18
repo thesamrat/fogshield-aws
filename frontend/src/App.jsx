@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, CloudFog, Loader2, Radar, RefreshCw, Satellite, ShieldCheck, Sparkles, Zap } from 'lucide-react'
+import { AlertTriangle, CloudFog, Loader2, Radar, RefreshCw, Satellite, Sparkles } from 'lucide-react'
 import CorridorVisual from './components/CorridorVisual.jsx'
 import RescueCard, { TONE } from './components/RescueCard.jsx'
 import AwsTraceDrawer from './components/AwsTraceDrawer.jsx'
@@ -20,10 +20,11 @@ import {
 
 const PRESETS = {
   domino: {
-    label: 'Same-Fog Domino',
-    expect: 'HOLD',
+    label: 'Your connection is late too',
+    expect: 'Wait',
+    color: '#34D399',
     index: '01',
-    hint: 'Train 2 is stuck in the same dense fog, so the connection survives.',
+    hint: 'Your train is 85 min late, but the connecting train is stuck in the same fog. Don’t cancel.',
     step: TWO_AM_STEP,
     inputs: {
       junction_code: 'NDLS',
@@ -36,10 +37,11 @@ const PRESETS = {
     },
   },
   bailout: {
-    label: 'Elderly Fog Spike',
-    expect: 'BAIL OUT',
+    label: 'Elderly passenger in thick fog',
+    expect: 'Get off early',
+    color: '#FB7185',
     index: '02',
-    hint: 'Train 2 is on time and the junction is in 55 m fog. Cedar denies the sprint.',
+    hint: 'Train 95 min late, 55 m fog at New Delhi, connection on time. Running is ruled out as unsafe.',
     step: 9,
     inputs: {
       junction_code: 'NDLS',
@@ -53,12 +55,18 @@ const PRESETS = {
   },
 }
 
+const ANSWERS = [
+  { label: 'Wait', bg: '#34D399', fg: '#04150E', text: 'Stay on the train. Your connecting train is late too.' },
+  { label: 'Run', bg: '#FBBF24', fg: '#1A1204', text: 'Change platforms quickly. Only allowed when it is safe for you.' },
+  { label: 'Get off early', bg: '#F43F5E', fg: '#FFF1F2', text: 'Leave one station before, and take a bus or train from there.' },
+]
+
 const NUMERIC_FIELDS = [
-  { key: 'train1_delay_mins', label: 'Train 1 delay', unit: 'min', min: 0, max: 600 },
-  { key: 'scheduled_layover_mins', label: 'Scheduled layover', unit: 'min', min: 0, max: 600 },
-  { key: 'data_staleness_mins', label: 'GPS feed staleness', unit: 'min', min: 0, max: 240 },
-  { key: 'override_visibility_m', label: 'Junction visibility', unit: 'm', min: 0, max: 5000, weather: true },
-  { key: 'train2_visibility_m', label: 'Train 2 corridor visibility', unit: 'm', min: 0, max: 5000, weather: true },
+  { key: 'train1_delay_mins', label: 'Your train is late by', unit: 'min', min: 0, max: 600 },
+  { key: 'scheduled_layover_mins', label: 'Planned time between trains', unit: 'min', min: 0, max: 600 },
+  { key: 'data_staleness_mins', label: 'Train tracking last updated', unit: 'min ago', min: 0, max: 240 },
+  { key: 'override_visibility_m', label: 'Fog visibility at the station', unit: 'm', min: 0, max: 5000, weather: true },
+  { key: 'train2_visibility_m', label: 'Fog on the connecting train’s route', unit: 'm', min: 0, max: 5000, weather: true },
 ]
 
 function upstreamOf(code) {
@@ -267,10 +275,10 @@ export default function App() {
   const p = shown.physics
 
   const conditions = [
-    ['T1 DELAY', `+${payload.train1_delay_mins} min`, payload.train1_delay_mins >= 70 ? '#FB7185' : payload.train1_delay_mins >= 45 ? '#FBBF24' : '#6EE7B7'],
-    ['GPS DARK', `${payload.data_staleness_mins} min`, payload.data_staleness_mins >= 35 ? '#FB7185' : payload.data_staleness_mins >= 20 ? '#FBBF24' : '#6EE7B7'],
-    [`${inputs.junction_code} VIS`, `${payload.override_visibility_m} m`, payload.override_visibility_m < 100 ? '#FB7185' : payload.override_visibility_m < 200 ? '#FBBF24' : '#6EE7B7'],
-    ['SURVIVAL', `${p.survival_probability}%`, TONE[tone].accent],
+    ['YOUR TRAIN', `+${payload.train1_delay_mins} min late`, payload.train1_delay_mins >= 70 ? '#FB7185' : payload.train1_delay_mins >= 45 ? '#FBBF24' : '#6EE7B7'],
+    ['TRACKING', `${payload.data_staleness_mins} min old`, payload.data_staleness_mins >= 35 ? '#FB7185' : payload.data_staleness_mins >= 20 ? '#FBBF24' : '#6EE7B7'],
+    [`FOG AT ${inputs.junction_code}`, `${payload.override_visibility_m} m`, payload.override_visibility_m < 100 ? '#FB7185' : payload.override_visibility_m < 200 ? '#FBBF24' : '#6EE7B7'],
+    ['CHANCE', `${p.survival_probability}%`, TONE[tone].accent],
   ]
 
   return (
@@ -287,10 +295,10 @@ export default function App() {
         <header className="flex flex-col gap-5 border-b border-white/[0.07] pb-5 lg:flex-row lg:items-end lg:justify-between">
           <div>
             <p className="eyebrow flex items-center gap-2 !text-signal-cyan">
-              <CloudFog className="h-3.5 w-3.5" aria-hidden="true" /> Northern Railway · Fog-control cockpit
+              <CloudFog className="h-3.5 w-3.5" aria-hidden="true" /> Winter fog · North India night trains
             </p>
             <h1 className="mt-1.5 flex flex-wrap items-center gap-3 text-3xl font-bold tracking-[-0.03em] text-slate-50 md:text-4xl">
-              FogShield OS
+              FogShield
               <span
                 className={`rounded-md px-2 py-0.5 font-mono text-[11px] font-bold tracking-wider transition-colors duration-300 ease-out ${
                   currentMode === 'LIVE_AWS' ? 'bg-emerald-400 text-emerald-950' : 'bg-amber-300 text-amber-950'
@@ -301,56 +309,125 @@ export default function App() {
               </span>
             </h1>
             <p className="mt-1.5 max-w-2xl text-[15px] leading-snug text-slate-300">
-              Winter fog makes night trains hours late. At 2 AM, FogShield tells a passenger whether to wait, run for the
-              connection, or get off a station early. An AI agent suggests; Cedar policies decide what is safe.
+              At 2 AM in winter fog, FogShield tells rail passengers whether to <strong className="text-slate-50">wait</strong>,{' '}
+              <strong className="text-slate-50">run</strong> or <strong className="text-slate-50">get off early</strong>. The
+              advice comes from AI that is checked against safety rules, so it can never tell an elderly passenger to run in
+              thick fog.
             </p>
           </div>
 
-          <div role="group" aria-label="Demo scenarios" className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
-            <span className="eyebrow mr-1 hidden lg:inline">Scenario</span>
-            <div className="flex flex-col gap-2 rounded-2xl border border-white/[0.08] bg-obsidian-900/70 p-1.5 sm:flex-row">
-              {Object.entries(PRESETS).map(([id, preset]) => {
-                const active = activePreset === id
-                const color = id === 'domino' ? '#34D399' : '#FBBF24'
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => loadPreset(id)}
-                    aria-pressed={active}
-                    aria-label={`Demo ${Number(preset.index)}: ${preset.label} (${preset.expect})`}
-                    title={preset.hint}
-                    className="group flex items-center gap-3 rounded-xl px-3.5 py-2 text-left transition duration-300 ease-out hover:bg-white/[0.05] active:scale-[0.98]"
-                    style={active ? { background: `${color}1f`, boxShadow: `inset 0 0 0 1px ${color}80, 0 0 24px -6px ${color}` } : undefined}
-                  >
-                    <span
-                      className="h-2.5 w-2.5 shrink-0 rounded-full transition duration-300 ease-out"
-                      style={{ background: active ? color : 'rgba(148,163,184,0.35)', boxShadow: active ? `0 0 10px ${color}` : 'none' }}
-                      aria-hidden="true"
-                    />
-                    <span>
-                      <span className="block whitespace-nowrap font-mono text-[11px] tracking-[0.16em] text-slate-500">
-                        DEMO {Number(preset.index)} · <span style={{ color }}>{preset.expect}</span>
-                      </span>
-                      <span className="block whitespace-nowrap text-[15px] font-bold leading-tight text-slate-100">{preset.label}</span>
-                    </span>
-                    {id === 'domino' ? (
-                      <ShieldCheck className="h-4 w-4 shrink-0 text-slate-500 transition-colors duration-300 group-hover:text-emerald-300" aria-hidden="true" />
-                    ) : (
-                      <Zap className="h-4 w-4 shrink-0 text-slate-500 transition-colors duration-300 group-hover:text-amber-300" aria-hidden="true" />
-                    )}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
         </header>
 
-        <AwsServiceStrip result={result} apiUrl={API_URL} />
-
+        {/* 1. The story: a passenger's question and the answer */}
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          {/* Left column: corridor twin + console */}
-          <div className="space-y-5 lg:col-span-7">
+          <div className="space-y-4 lg:col-span-5">
+            <section className="panel p-4" aria-labelledby="stories-title">
+              <h2 id="stories-title" className="text-base font-bold text-slate-100">Try a story</h2>
+              <div role="group" aria-label="Demo stories" className="mt-3 grid gap-2">
+                {Object.entries(PRESETS).map(([id, preset]) => {
+                  const active = activePreset === id
+                  const color = preset.color
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => loadPreset(id)}
+                      aria-pressed={active}
+                      aria-label={`Story ${Number(preset.index)}: ${preset.label} (${preset.expect})`}
+                      className="flex items-start gap-3 rounded-xl border border-white/[0.08] px-3.5 py-3 text-left transition duration-300 ease-out hover:bg-white/[0.05] active:scale-[0.99]"
+                      style={active ? { background: `${color}1f`, boxShadow: `inset 0 0 0 1px ${color}80` } : undefined}
+                    >
+                      <span
+                        className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full"
+                        style={{ background: active ? color : 'rgba(148,163,184,0.35)', boxShadow: active ? `0 0 10px ${color}` : 'none' }}
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[15px] font-bold leading-snug text-slate-100">
+                          {preset.label} <span style={{ color }}>→ {preset.expect}</span>
+                        </span>
+                        <span className="mt-0.5 block text-[13.5px] leading-snug text-slate-400">{preset.hint}</span>
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </section>
+
+            <PassengerMessageBox
+              sentMessage={passengerMessage}
+              onSend={askPassenger}
+              onPanicPill={(message) => loadPreset('bailout', message)}
+              onClear={clearPassenger}
+              loading={loading}
+            />
+
+            <section className="panel p-4" aria-labelledby="answers-title">
+              <h2 id="answers-title" className="text-base font-bold text-slate-100">The three possible answers</h2>
+              <ul className="mt-2.5 space-y-2 text-[14px] leading-snug text-slate-300">
+                {ANSWERS.map((a) => (
+                  <li key={a.label} className="flex gap-2.5">
+                    <span className="mt-0.5 shrink-0 rounded-md px-2 py-0.5 text-[12.5px] font-bold" style={{ background: a.bg, color: a.fg }}>
+                      {a.label}
+                    </span>
+                    <span>{a.text}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+
+          <div className="space-y-4 lg:col-span-7" aria-live="polite" aria-busy={loading}>
+            {result?.api_error && (
+              <div role="alert" className="flex items-start gap-2 rounded-xl border border-rose-500/50 bg-rose-500/10 px-3 py-2 text-xs text-rose-100">
+                <AlertTriangle className="mt-px h-4 w-4 shrink-0 text-rose-300" aria-hidden="true" />
+                <span>
+                  <strong className="font-bold">Couldn’t reach the AWS API.</strong> Showing the in-browser preview instead.
+                  <span className="mt-0.5 block font-mono text-[11px] text-rose-200/80">{result.api_error}</span>
+                </span>
+              </div>
+            )}
+            {stale && API_URL && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-400/40 bg-amber-400/10 px-3 py-2 font-mono text-[11px] text-amber-100">
+                The trip details changed since this advice.
+                <button type="button" onClick={() => run(payload)} className="font-bold underline underline-offset-2">
+                  Re-run
+                </button>
+              </div>
+            )}
+            {result ? (
+              <div ref={cardRef} className="scroll-mt-3">
+                <RescueCard result={result} tone={cardTone} />
+              </div>
+            ) : (
+              <div className="panel flex min-h-[360px] flex-col items-center justify-center gap-4 p-8 text-center">
+                <div className="relative h-16 w-16" aria-hidden="true">
+                  <span className="absolute inset-0 rounded-full border border-signal-cyan/30" />
+                  <span className="absolute inset-3 rounded-full border border-signal-cyan/20" />
+                  <Radar className="absolute inset-0 m-auto h-7 w-7 text-signal-cyan" />
+                </div>
+                <div>
+                  <p className="font-display text-lg font-bold text-slate-100">The advice will appear here</p>
+                  <p className="mt-1 text-sm text-slate-400">
+                    Pick a story or ask a question on the left.
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* 2. How it worked it out */}
+        <section aria-labelledby="how-title" className="space-y-4 pt-4">
+          <div>
+            <h2 id="how-title" className="text-xl font-bold text-slate-50">How FogShield worked it out</h2>
+            <p className="mt-1 max-w-3xl text-[14.5px] leading-snug text-slate-400">
+              The route map shows the fog along the line. Drag the night slider to watch it build from 10 PM to 4 AM, or
+              change the trip details yourself.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            <div className="lg:col-span-7">
             <CorridorVisual
               step={step}
               onStepChange={onStepChange}
@@ -363,13 +440,14 @@ export default function App() {
               liveMeteoActive={liveMeteo}
               conditions={conditions}
             />
-
+            </div>
+            <div className="lg:col-span-5">
             <section className="panel p-4 md:p-5" aria-labelledby="inputs-title">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <p className="eyebrow">Trip telemetry console</p>
+                  <p className="eyebrow">Trip details</p>
                   <h2 id="inputs-title" className="mt-0.5 text-lg font-bold">
-                    Transfer at {STATION[inputs.junction_code].name}{' '}
+                    Changing trains at {STATION[inputs.junction_code].name}{' '}
                     <span className="font-mono text-signal-cyan">{inputs.junction_code}</span>
                   </h2>
                 </div>
@@ -380,7 +458,7 @@ export default function App() {
                     onChange={(e) => setLinkNight(e.target.checked)}
                     className="h-4 w-4 accent-teal-300"
                   />
-                  TIME-LAPSE DRIVES CONDITIONS
+                  Fill in from the night slider
                 </label>
               </div>
 
@@ -421,7 +499,7 @@ export default function App() {
                   ) : (
                     <Satellite className="h-4 w-4" aria-hidden="true" />
                   )}
-                  Live Open-Meteo Telemetry
+                  Use real weather now
                   {liveMeteo && (
                     <span className="ml-1 flex items-center gap-1.5 rounded bg-signal-cyan/15 px-1.5 py-0.5 font-mono text-[11px] tracking-widest">
                       <span className="h-1.5 w-1.5 animate-live-dot rounded-full bg-signal-cyan" aria-hidden="true" />
@@ -442,10 +520,10 @@ export default function App() {
                 </p>
               )}
 
-              <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3">
+              <div className="mt-4 grid grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="mobility" className="mb-1 block font-mono text-[11.5px] tracking-[0.12em] text-slate-400">
-                    PASSENGER MOBILITY
+                    PASSENGER
                   </label>
                   <select
                     id="mobility"
@@ -453,8 +531,8 @@ export default function App() {
                     onChange={(e) => updateInput('passenger_mobility', e.target.value)}
                     className="field"
                   >
-                    <option value="elderly">Elderly / assisted</option>
-                    <option value="standard">Standard</option>
+                    <option value="elderly">Elderly / needs help</option>
+                    <option value="standard">Can walk fast</option>
                   </select>
                 </div>
                 {NUMERIC_FIELDS.map((f) => (
@@ -486,14 +564,27 @@ export default function App() {
                 className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-signal-cyan py-3.5 font-display text-base font-bold text-obsidian transition duration-300 ease-out hover:shadow-[0_0_30px_-4px_rgba(94,234,212,0.6)] active:scale-[0.99] disabled:cursor-wait disabled:opacity-70"
               >
                 {loading ? <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Sparkles className="h-4 w-4" aria-hidden="true" />}
-                {loading ? 'Running Strands agent + Cedar check…' : 'Run FogShield Rescue Co-Pilot'}
+                {loading ? 'Asking the AI and checking the safety rules…' : 'Get advice for this trip'}
               </button>
               <p className="mt-2 text-center font-mono text-[11.5px] text-slate-500">
-                {API_URL ? `POST ${API_URL}/analyze` : 'VITE_API_URL not set · LOCAL_PREVIEW engine with a mirror of the Cedar policies'}
+                {API_URL ? `POST ${API_URL}/analyze` : 'Preview mode: runs in your browser with a copy of the safety rules'}
               </p>
             </section>
+            </div>
+          </div>
+        </section>
 
-            <DispatchLog
+        {/* 3. Proof it runs on AWS */}
+        <section aria-labelledby="aws-title" className="space-y-4 pt-4">
+          <div>
+            <h2 id="aws-title" className="text-xl font-bold text-slate-50">Running on AWS</h2>
+            <p className="mt-1 max-w-3xl text-[14.5px] leading-snug text-slate-400">
+              Each piece lights up when the last request used it. Every piece of advice is saved to DynamoDB, and the bar at
+              the bottom shows the IDs of the request.
+            </p>
+          </div>
+          <AwsServiceStrip result={result} apiUrl={API_URL} />
+          <DispatchLog
               rows={dispatchRows}
               source={dispatchFromDb ? 'dynamodb' : 'session'}
               status={trips.status}
@@ -501,55 +592,7 @@ export default function App() {
               onRefresh={refreshTrips}
               newestId={result?.trip_id}
             />
-          </div>
-
-          {/* Right column: rescue card */}
-          <div className="order-first space-y-4 lg:order-none lg:col-span-5" aria-live="polite" aria-busy={loading}>
-            {result?.api_error && (
-              <div role="alert" className="flex items-start gap-2 rounded-xl border border-rose-500/50 bg-rose-500/10 px-3 py-2 text-xs text-rose-100">
-                <AlertTriangle className="mt-px h-4 w-4 shrink-0 text-rose-300" aria-hidden="true" />
-                <span>
-                  <strong className="font-bold">Live AWS API unreachable.</strong> Showing the LOCAL_PREVIEW engine instead.
-                  <span className="mt-0.5 block font-mono text-[11px] text-rose-200/80">{result.api_error}</span>
-                </span>
-              </div>
-            )}
-            {stale && API_URL && (
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-400/40 bg-amber-400/10 px-3 py-2 font-mono text-[11px] text-amber-100">
-                Conditions changed since this dispatch.
-                <button type="button" onClick={() => run(payload)} className="font-bold underline underline-offset-2">
-                  Re-run
-                </button>
-              </div>
-            )}
-            <PassengerMessageBox
-              sentMessage={passengerMessage}
-              onSend={askPassenger}
-              onPanicPill={(message) => loadPreset('bailout', message)}
-              onClear={clearPassenger}
-              loading={loading}
-            />
-            {result ? (
-              <div ref={cardRef} className="scroll-mt-3">
-                <RescueCard result={result} tone={cardTone} />
-              </div>
-            ) : (
-              <div className="panel flex min-h-[360px] flex-col items-center justify-center gap-4 p-8 text-center">
-                <div className="relative h-16 w-16" aria-hidden="true">
-                  <span className="absolute inset-0 rounded-full border border-signal-cyan/30" />
-                  <span className="absolute inset-3 rounded-full border border-signal-cyan/20" />
-                  <Radar className="absolute inset-0 m-auto h-7 w-7 text-signal-cyan" />
-                </div>
-                <div>
-                  <p className="font-display text-lg font-bold text-slate-100">Awaiting dispatch</p>
-                  <p className="mt-1 text-sm text-slate-400">
-                    Tap the passenger question above, or pick Demo 1 or Demo 2, to issue the 2 AM rescue card.
-                  </p>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
+        </section>
 
         <footer className="pt-2 text-center font-mono text-[11.5px] text-slate-500">
           Weather: Open-Meteo (CC BY 4.0) · Policies: Cedar (open source, by AWS) · Agent: Strands Agents on Amazon Bedrock · Infra: AWS SAM, API Gateway, Lambda, DynamoDB, Amplify
