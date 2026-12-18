@@ -423,7 +423,9 @@ def test_hold_margin_is_the_exact_flip_point():
     assert at_margin["survival_probability"] < HOLD_THRESHOLD
     # Train 2 is what keeps this connection alive, so the summary says so.
     assert sens["train2_clearing_breaks_hold"] is True
-    assert sens["tipping_point_summary"] == f"HOLD holds unless Train 1 loses {margin}+ more min or Train 2 clears the fog."
+    assert sens["tipping_point_summary"] == (
+        f"Waiting stays the right call unless your train loses {margin}+ more min "
+        "or your connecting train gets out of the fog.")
 
 
 def test_hold_without_domino_does_not_blame_train2():
@@ -431,7 +433,7 @@ def test_hold_without_domino_does_not_blame_train2():
     sens = compute_dual_train_survival(**kw)["sensitivity"]
     assert sens["verdict"] == "HOLD"
     assert sens["train2_clearing_breaks_hold"] is False
-    assert "Train 2" not in sens["tipping_point_summary"]
+    assert "connecting train" not in sens["tipping_point_summary"]
 
 
 def test_bailout_needed_domino_delay_is_exact():
@@ -441,7 +443,8 @@ def test_bailout_needed_domino_delay_is_exact():
     # Demo 2: buffer -59, slack -84 -> Train 2 must run 86 min late to clear the 55% line.
     assert sens["needed_domino_delay_mins"] == 86
     assert sens["current_domino_delay_mins"] == 0
-    assert sens["tipping_point_summary"] == "Bail-out stands unless Train 2 runs 86+ min late (expected now: 0 min)."
+    assert sens["tipping_point_summary"] == (
+        "Getting off early stays the safer plan unless your connecting train runs 86+ min late (it is on time now).")
     # Adding exactly that delay to the buffer clears HOLD; one minute less does not.
     base = compute_dual_train_survival(**kw)
     for extra, ok in ((86, True), (85, False)):
@@ -458,7 +461,7 @@ def test_copilot_reports_sensitivity_for_enforced_verdict():
     assert out["rescue_card"]["verdict"] == "SPRINT"
     sens = out["physics"]["sensitivity"]
     assert sens["verdict"] == "SPRINT" and sens["needed_domino_delay_mins"] > 0
-    assert "Cedar cleared the sprint" in sens["tipping_point_summary"]
+    assert "quick platform change is the safe plan" in sens["tipping_point_summary"]
 
 
 # ------------------------------------------- Passenger message + Cedar audit

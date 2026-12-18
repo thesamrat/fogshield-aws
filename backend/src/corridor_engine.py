@@ -208,11 +208,11 @@ def compute_sensitivity(
         cleared = _core_physics(*args[:5], CLEAR_VISIBILITY_M)
         t2_breaks = base["train2_domino_delay_mins"] > 0 and cleared["survival_probability"] < HOLD_THRESHOLD
         if margin is None:
-            head = f"HOLD holds even if Train 1 loses another {SENSITIVITY_SEARCH_CAP_MINS} min"
-            summary = head + (", unless Train 2 clears the fog." if t2_breaks else ".")
+            head = f"Waiting stays the right call even if your train loses another {SENSITIVITY_SEARCH_CAP_MINS} min"
+            summary = head + (", unless your connecting train gets out of the fog." if t2_breaks else ".")
         else:
-            summary = f"HOLD holds unless Train 1 loses {margin}+ more min" + (
-                " or Train 2 clears the fog." if t2_breaks else "."
+            summary = f"Waiting stays the right call unless your train loses {margin}+ more min" + (
+                " or your connecting train gets out of the fog." if t2_breaks else "."
             )
         return {
             "verdict": "HOLD",
@@ -224,10 +224,14 @@ def compute_sensitivity(
 
     current = base["train2_domino_delay_mins"]
     needed = current + (MIN_HOLD_SLACK_MINS - base["slack_mins"])
+    now = "it is on time now" if current == 0 else f"it is about {current} min late now"
     if verdict == "SPRINT":
-        summary = f"No safe HOLD unless Train 2 runs {needed}+ min late (expected now: {current} min); Cedar cleared the sprint."
+        summary = (
+            f"Waiting only works if your connecting train runs {needed}+ min late ({now}); "
+            "until then, a quick platform change is the safe plan."
+        )
     else:
-        summary = f"Bail-out stands unless Train 2 runs {needed}+ min late (expected now: {current} min)."
+        summary = f"Getting off early stays the safer plan unless your connecting train runs {needed}+ min late ({now})."
     return {
         "verdict": verdict,
         "boundary": f"survival >= {HOLD_THRESHOLD}%",

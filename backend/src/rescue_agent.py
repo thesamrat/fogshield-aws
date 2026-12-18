@@ -158,8 +158,8 @@ def build_passenger_reply(verdict: str, junction_code: str, physics: dict) -> di
         }
     if verdict == "SPRINT":
         return {
-            "english": f"Yes, move now. Cedar cleared a fast platform change with {buffer} min in hand.",
-            "hindi": f"हाँ, अभी चलिए। Cedar ने तेज़ प्लेटफ़ॉर्म बदलने की अनुमति दी है, आपके पास {buffer} मिनट हैं।",
+            "english": f"Yes, move now. The safety rules allow a quick platform change, and you have {buffer} min.",
+            "hindi": f"हाँ, अभी चलिए। सुरक्षा नियम तेज़ी से प्लेटफ़ॉर्म बदलने की अनुमति देते हैं, आपके पास {buffer} मिनट हैं।",
         }
     return {
         "english": f"No. Do not run for the platform in this fog. Get off early at {bailout['bailout_station']} instead.",
@@ -175,9 +175,9 @@ def build_rescue_card(verdict: str, junction_code: str, physics: dict, mobility:
 
     if verdict == "HOLD":
         english = (
-            f"HOLD. Do not cancel or rush. Your connecting train is crawling through the same fog "
-            f"bank, so your connection at {node['name']} ({junction_code}) is still {prob}% likely to survive. "
-            f"Stay seated and keep your ticket."
+            f"WAIT. Don't cancel and don't rush. Your connecting train is stuck in the same fog, "
+            f"so it is late too. You still have a {prob}% chance of making your connection at "
+            f"{node['name']} ({junction_code}). Stay seated and keep your ticket."
         )
         hindi = (
             f"रुकिए। टिकट रद्द न करें और जल्दबाज़ी न करें। आपकी अगली ट्रेन भी उसी कोहरे में देर से चल रही है, "
@@ -189,11 +189,12 @@ def build_rescue_card(verdict: str, junction_code: str, physics: dict, mobility:
         )
     elif verdict == "SPRINT":
         english = (
-            f"SPRINT (cleared by Cedar). You have {physics['effective_buffer_mins']} min at "
-            f"{node['name']} ({junction_code}). Move to the exit door before arrival and go straight to the connecting platform."
+            f"RUN, CAREFULLY. The safety rules allow a quick platform change. You have "
+            f"{physics['effective_buffer_mins']} min at {node['name']} ({junction_code}). Move to the door "
+            f"before arrival and go straight to the connecting platform."
         )
         hindi = (
-            f"तेज़ी से प्लेटफ़ॉर्म बदलें (Cedar द्वारा अनुमत)। {node['name_hi']} ({junction_code}) पर आपके पास "
+            f"तेज़ी से प्लेटफ़ॉर्म बदलें (सुरक्षा नियमों के अनुसार अनुमति है)। {node['name_hi']} ({junction_code}) पर आपके पास "
             f"{physics['effective_buffer_mins']} मिनट हैं। पहुँचने से पहले दरवाज़े के पास आ जाएँ और सीधे अगली ट्रेन के प्लेटफ़ॉर्म पर जाएँ।"
         )
         sms = (
@@ -201,14 +202,15 @@ def build_rescue_card(verdict: str, junction_code: str, physics: dict, mobility:
             f"Changing platforms quickly. Will message once on the next train."
         )
     else:  # UPSTREAM_BAILOUT
-        who = "an elderly / assisted traveller" if mobility != "standard" else "you"
+        who = "an elderly traveller" if mobility != "standard" else "you"
         english = (
-            f"BAIL OUT at {bailout['bailout_station']}. A platform sprint at {node['name']} is unsafe for {who} "
-            f"in this fog (Cedar DENY). Deboard one junction early. {bailout['reason']} Next: {bailout['fallback']}"
+            f"GET OFF EARLY at {bailout['bailout_station']}. Running for your connection at {node['name']} "
+            f"is not safe for {who} in this fog, and the safety rules rule it out. {bailout['reason']} "
+            f"Next: {bailout['fallback']}"
         )
         hindi = (
             f"{bail_node['name_hi']} ({bailout['bailout_code']}) पर ही उतर जाइए। घने कोहरे में {node['name_hi']} पर "
-            f"दौड़कर ट्रेन बदलना सुरक्षित नहीं है (Cedar ने मना किया)। एक स्टेशन पहले उतरें और वहाँ से आगे की यात्रा करें।"
+            f"दौड़कर ट्रेन बदलना सुरक्षित नहीं है (सुरक्षा नियमों ने मना किया)। एक स्टेशन पहले उतरें और वहाँ से आगे की यात्रा करें।"
         )
         sms = (
             f"FogShield update: Dense fog near {node['name']}. Getting off early at {bailout['bailout_station']} "

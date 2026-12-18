@@ -194,8 +194,8 @@ export function computeSensitivity(inputs, verdict = null) {
     const t2Breaks = base.train2_domino_delay_mins > 0 && cleared.survival_probability < HOLD_THRESHOLD
     const summary =
       margin === null
-        ? `HOLD holds even if Train 1 loses another ${SENSITIVITY_SEARCH_CAP_MINS} min${t2Breaks ? ', unless Train 2 clears the fog.' : '.'}`
-        : `HOLD holds unless Train 1 loses ${margin}+ more min${t2Breaks ? ' or Train 2 clears the fog.' : '.'}`
+        ? `Waiting stays the right call even if your train loses another ${SENSITIVITY_SEARCH_CAP_MINS} min${t2Breaks ? ', unless your connecting train gets out of the fog.' : '.'}`
+        : `Waiting stays the right call unless your train loses ${margin}+ more min${t2Breaks ? ' or your connecting train gets out of the fog.' : '.'}`
     return {
       verdict: 'HOLD',
       boundary: `survival < ${HOLD_THRESHOLD}%`,
@@ -207,10 +207,11 @@ export function computeSensitivity(inputs, verdict = null) {
 
   const current = base.train2_domino_delay_mins
   const needed = current + (MIN_HOLD_SLACK_MINS - base.slack_mins)
+  const now = current === 0 ? 'it is on time now' : `it is about ${current} min late now`
   const summary =
     v === 'SPRINT'
-      ? `No safe HOLD unless Train 2 runs ${needed}+ min late (expected now: ${current} min); Cedar cleared the sprint.`
-      : `Bail-out stands unless Train 2 runs ${needed}+ min late (expected now: ${current} min).`
+      ? `Waiting only works if your connecting train runs ${needed}+ min late (${now}); until then, a quick platform change is the safe plan.`
+      : `Getting off early stays the safer plan unless your connecting train runs ${needed}+ min late (${now}).`
   return {
     verdict: v,
     boundary: `survival >= ${HOLD_THRESHOLD}%`,
@@ -324,8 +325,8 @@ export function buildPassengerReply(verdict, junctionCode, physics) {
   }
   if (verdict === 'SPRINT') {
     return {
-      english: `Yes, move now. Cedar cleared a fast platform change with ${buffer} min in hand.`,
-      hindi: `हाँ, अभी चलिए। Cedar ने तेज़ प्लेटफ़ॉर्म बदलने की अनुमति दी है, आपके पास ${buffer} मिनट हैं।`,
+      english: `Yes, move now. The safety rules allow a quick platform change, and you have ${buffer} min.`,
+      hindi: `हाँ, अभी चलिए। सुरक्षा नियम तेज़ी से प्लेटफ़ॉर्म बदलने की अनुमति देते हैं, आपके पास ${buffer} मिनट हैं।`,
     }
   }
   return {
@@ -350,7 +351,7 @@ export function buildRescueCard(verdict, junctionCode, physics, mobility) {
   if (verdict === 'HOLD') {
     return {
       verdict,
-      english_action: `HOLD. Do not cancel or rush. Your connecting train is crawling through the same fog bank, so your connection at ${node.name} (${junctionCode}) is still ${prob}% likely to survive. Stay seated and keep your ticket.`,
+      english_action: `WAIT. Don't cancel and don't rush. Your connecting train is stuck in the same fog, so it is late too. You still have a ${prob}% chance of making your connection at ${node.name} (${junctionCode}). Stay seated and keep your ticket.`,
       hindi_action: `रुकिए। टिकट रद्द न करें और जल्दबाज़ी न करें। आपकी अगली ट्रेन भी उसी कोहरे में देर से चल रही है, इसलिए ${node.nameHi} (${junctionCode}) पर कनेक्शन मिलने की संभावना ${prob}% है। अपनी सीट पर बने रहें।`,
       family_sms: `FogShield update: Train delayed by fog, but my connecting train is delayed too. Connection at ${junctionCode} still ${prob}% safe. Staying on board, no need to rush.`,
       bailout: null,
@@ -359,17 +360,17 @@ export function buildRescueCard(verdict, junctionCode, physics, mobility) {
   if (verdict === 'SPRINT') {
     return {
       verdict,
-      english_action: `SPRINT (cleared by Cedar). You have ${buffer} min at ${node.name} (${junctionCode}). Move to the exit door before arrival and go straight to the connecting platform.`,
-      hindi_action: `तेज़ी से प्लेटफ़ॉर्म बदलें (Cedar द्वारा अनुमत)। ${node.nameHi} (${junctionCode}) पर आपके पास ${buffer} मिनट हैं। पहुँचने से पहले दरवाज़े के पास आ जाएँ और सीधे अगली ट्रेन के प्लेटफ़ॉर्म पर जाएँ।`,
+      english_action: `RUN, CAREFULLY. The safety rules allow a quick platform change. You have ${buffer} min at ${node.name} (${junctionCode}). Move to the door before arrival and go straight to the connecting platform.`,
+      hindi_action: `तेज़ी से प्लेटफ़ॉर्म बदलें (सुरक्षा नियमों के अनुसार अनुमति है)। ${node.nameHi} (${junctionCode}) पर आपके पास ${buffer} मिनट हैं। पहुँचने से पहले दरवाज़े के पास आ जाएँ और सीधे अगली ट्रेन के प्लेटफ़ॉर्म पर जाएँ।`,
       family_sms: `FogShield update: Tight connection at ${junctionCode} (${buffer} min). Changing platforms quickly. Will message once on the next train.`,
       bailout: null,
     }
   }
-  const who = mobility !== 'standard' ? 'an elderly / assisted traveller' : 'you'
+  const who = mobility !== 'standard' ? 'an elderly traveller' : 'you'
   return {
     verdict: 'UPSTREAM_BAILOUT',
-    english_action: `BAIL OUT at ${bailout.bailout_station}. A platform sprint at ${node.name} is unsafe for ${who} in this fog (Cedar DENY). Deboard one junction early. ${bailout.reason} Next: ${bailout.fallback}`,
-    hindi_action: `${bailNode.nameHi} (${bailout.bailout_code}) पर ही उतर जाइए। घने कोहरे में ${node.nameHi} पर दौड़कर ट्रेन बदलना सुरक्षित नहीं है (Cedar ने मना किया)। एक स्टेशन पहले उतरें और वहाँ से आगे की यात्रा करें।`,
+    english_action: `GET OFF EARLY at ${bailout.bailout_station}. Running for your connection at ${node.name} is not safe for ${who} in this fog, and the safety rules rule it out. ${bailout.reason} Next: ${bailout.fallback}`,
+    hindi_action: `${bailNode.nameHi} (${bailout.bailout_code}) पर ही उतर जाइए। घने कोहरे में ${node.nameHi} पर दौड़कर ट्रेन बदलना सुरक्षित नहीं है (सुरक्षा नियमों ने मना किया)। एक स्टेशन पहले उतरें और वहाँ से आगे की यात्रा करें।`,
     family_sms: `FogShield update: Dense fog near ${node.name}. Getting off early at ${bailout.bailout_station} for a safer onward connection. Will call once I'm on the next bus/train.`,
     bailout: { ...bailout },
   }
