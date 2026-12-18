@@ -112,6 +112,8 @@ def lambda_handler(event, context):
         "physics": result["physics"],
         "rescue_card": result["rescue_card"],
         "cedar_trace": result["cedar_trace"],
+        "cedar_audit": result["cedar_audit"],
+        "passenger_message": result["passenger_message"],
         "agent_output": result["agent_output"],
         "aws_trace": aws_trace,
     }
@@ -130,6 +132,8 @@ def lambda_handler(event, context):
         "physics": result["physics"],
         "rescue_card": result["rescue_card"],
         "cedar_trace": result["cedar_trace"],
+        "cedar_audit": result["cedar_audit"],
+        "passenger_message": result["passenger_message"],
         "agent_output": result["agent_output"],
         "agent_error": result["agent_error"],
         "aws_trace": aws_trace,

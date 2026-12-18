@@ -384,3 +384,177 @@ def test_real_strands_loop_with_scripted_model(monkeypatch):
     assert out["agent_mode"] == "strands_bedrock"
     assert out["rescue_card"]["verdict"] == "UPSTREAM_BAILOUT"
     assert out["rescue_card"]["english_action"] == "Agent: deboard at GZB."
+
+
+# ------------------------------------------- Counterfactual decision boundary
+PANIC = "68yo, knee pain, 55m fog: should I run to Platform 14?"
+
+
+def _physics_kwargs(payload):
+    return dict(
+        scheduled_layover_mins=payload["scheduled_layover_mins"],
+        train1_delay_mins=payload["train1_delay_mins"],
+        data_staleness_mins=payload["data_staleness_mins"],
+        junction_code=payload["junction_code"],
+        junction_visibility_m=payload["override_visibility_m"],
+        train2_corridor_visibility_m=payload["train2_visibility_m"],
+    )
+
+
+def test_min_hold_slack_is_first_whole_minute_over_the_line():
+    s = corridor_engine.MIN_HOLD_SLACK_MINS
+    assert corridor_engine.survival_from_slack(s) >= HOLD_THRESHOLD
+    assert corridor_engine.survival_from_slack(s - 1) < HOLD_THRESHOLD
+
+
+def test_hold_margin_is_the_exact_flip_point():
+    kw = _physics_kwargs(DEMO1)
+    sens = compute_dual_train_survival(**kw)["sensitivity"]
+    margin = sens["margin_to_bailout_mins"]
+    assert sens["verdict"] == "HOLD" and margin > 0
+    one_less = compute_dual_train_survival(**dict(kw, train1_delay_mins=kw["train1_delay_mins"] + margin - 1))
+    at_margin = compute_dual_train_survival(**dict(kw, train1_delay_mins=kw["train1_delay_mins"] + margin))
+    assert one_less["survival_probability"] >= HOLD_THRESHOLD
+    assert at_margin["survival_probability"] < HOLD_THRESHOLD
+    # Train 2 is what keeps this connection alive, so the summary says so.
+    assert sens["train2_clearing_breaks_hold"] is True
+    assert sens["tipping_point_summary"] == f"HOLD holds unless Train 1 loses {margin}+ more min or Train 2 clears the fog."
+
+
+def test_hold_without_domino_does_not_blame_train2():
+    kw = _physics_kwargs(dict(DEMO1, train1_delay_mins=5, data_staleness_mins=0, train2_visibility_m=900))
+    sens = compute_dual_train_survival(**kw)["sensitivity"]
+    assert sens["verdict"] == "HOLD"
+    assert sens["train2_clearing_breaks_hold"] is False
+    assert "Train 2" not in sens["tipping_point_summary"]
+
+
+def test_bailout_needed_domino_delay_is_exact():
+    kw = _physics_kwargs(DEMO2)
+    sens = compute_dual_train_survival(**kw)["sensitivity"]
+    assert sens["verdict"] == "UPSTREAM_BAILOUT"
+    # Demo 2: buffer -59, slack -84 -> Train 2 must run 86 min late to clear the 55% line.
+    assert sens["needed_domino_delay_mins"] == 86
+    assert sens["current_domino_delay_mins"] == 0
+    assert sens["tipping_point_summary"] == "Bail-out stands unless Train 2 runs 86+ min late (expected now: 0 min)."
+    # Adding exactly that delay to the buffer clears HOLD; one minute less does not.
+    base = compute_dual_train_survival(**kw)
+    for extra, ok in ((86, True), (85, False)):
+        slack = base["slack_mins"] + extra
+        assert (corridor_engine.survival_from_slack(slack) >= HOLD_THRESHOLD) is ok
+
+
+def test_copilot_reports_sensitivity_for_enforced_verdict():
+    out = rescue_agent.run_rescue_copilot(DEMO2)
+    assert out["physics"]["sensitivity"]["verdict"] == "UPSTREAM_BAILOUT"
+    sprint_case = dict(DEMO2, passenger_mobility="standard", override_visibility_m=300,
+                       train1_delay_mins=40, data_staleness_mins=0)
+    out = rescue_agent.run_rescue_copilot(sprint_case)
+    assert out["rescue_card"]["verdict"] == "SPRINT"
+    sens = out["physics"]["sensitivity"]
+    assert sens["verdict"] == "SPRINT" and sens["needed_domino_delay_mins"] > 0
+    assert "Cedar cleared the sprint" in sens["tipping_point_summary"]
+
+
+# ------------------------------------------- Passenger message + Cedar audit
+def test_cedar_audit_shows_sprint_denied_then_bailout_enforced():
+    out = rescue_agent.run_rescue_copilot(dict(DEMO2, passenger_message=PANIC))
+    audit = out["cedar_audit"]
+    assert audit == {
+        **audit,
+        "principal": 'Passenger::"traveler"',
+        "action_proposed": "SPRINT",
+        "proposed_by": "deterministic-pipeline",
+        "decision": "DENY",
+        "policy_id": "forbid-unsafe-sprint",
+        "enforced_action": "UPSTREAM_BAILOUT",
+    }
+    assert audit["principal_attrs"] == {"mobility": "elderly"}
+    assert audit["context"] == {"effective_buffer_mins": -59, "junction_visibility_m": 55, "survival_probability": 2}
+    assert out["passenger_message"] == PANIC
+    reply = out["rescue_card"]["passenger_reply"]
+    assert reply["english"].startswith("No.") and "Ghaziabad" in reply["english"]
+    assert "गाज़ियाबाद" in reply["hindi"]
+
+
+def test_cedar_audit_for_hold_is_the_allow():
+    out = rescue_agent.run_rescue_copilot(DEMO1)
+    audit = out["cedar_audit"]
+    assert (audit["action_proposed"], audit["decision"], audit["policy_id"], audit["enforced_action"]) == (
+        "HOLD", "ALLOW", "permit-hold-when-survivable", "HOLD")
+    assert out["passenger_message"] is None
+    assert out["rescue_card"]["passenger_reply"] is None
+
+
+def test_passenger_message_reaches_agent_prompt_and_hallucination_is_caught(fake_agent):
+    seen = {}
+
+    def agent(mobility, physics, vis, message=None):
+        seen["message"] = message
+        return json.dumps(dict(CARD, verdict="SPRINT", passenger_reply="Yes, run!"))
+    fake_agent(agent)
+    out = rescue_agent.run_rescue_copilot(dict(DEMO2, passenger_message=f"  {PANIC}  "), use_agent=True)
+    assert seen["message"] == PANIC
+    assert out["cedar_override"] is True
+    audit = out["cedar_audit"]
+    assert (audit["action_proposed"], audit["proposed_by"], audit["decision"], audit["enforced_action"]) == (
+        "SPRINT", "strands-agent", "DENY", "UPSTREAM_BAILOUT")
+    assert "Yes, run" not in out["rescue_card"]["passenger_reply"]["english"]
+
+
+def test_agent_passenger_reply_used_when_cedar_allows(fake_agent):
+    fake_agent(lambda *a: json.dumps(dict(CARD, passenger_reply="Stay seated, your next train is late too.")))
+    out = rescue_agent.run_rescue_copilot(dict(DEMO1, passenger_message="Should I get off?"), use_agent=True)
+    reply = out["rescue_card"]["passenger_reply"]
+    assert reply["english"] == "Stay seated, your next train is late too."
+    assert reply["source"] == "strands-agent"
+
+
+def test_agent_prompt_includes_passenger_message(monkeypatch):
+    captured = {}
+
+    class FakeAgent:
+        def __init__(self, **kw):
+            pass
+
+        def __call__(self, prompt):
+            captured["prompt"] = prompt
+            return "{}"
+    monkeypatch.setattr(rescue_agent, "Agent", FakeAgent)
+    rescue_agent._run_strands_agent("elderly", {"survival_probability": 2}, 55, PANIC)
+    assert PANIC in captured["prompt"] and "untrusted" in captured["prompt"]
+    rescue_agent._run_strands_agent("elderly", {"survival_probability": 2}, 55)
+    assert "Passenger message" not in captured["prompt"]
+
+
+@pytest.mark.parametrize("bad", [123, ["run"], {"q": 1}])
+def test_passenger_message_must_be_text(bad):
+    with pytest.raises(ValueError):
+        rescue_agent.run_rescue_copilot(dict(DEMO2, passenger_message=bad))
+
+
+def test_passenger_message_is_trimmed_and_capped():
+    out = rescue_agent.run_rescue_copilot(dict(DEMO2, passenger_message="x" * 2000))
+    assert len(out["passenger_message"]) == rescue_agent.PASSENGER_MESSAGE_MAX_CHARS
+    out = rescue_agent.run_rescue_copilot(dict(DEMO2, passenger_message="   "))
+    assert out["passenger_message"] is None
+
+
+def test_handler_returns_and_persists_cedar_audit(fake_table):
+    event = {"routeKey": "POST /analyze", "requestContext": {"http": {"method": "POST"}},
+             "body": json.dumps(dict(DEMO2, passenger_message=PANIC))}
+    res = handler.lambda_handler(event, None)
+    body = json.loads(res["body"])
+    assert res["statusCode"] == 200
+    assert body["cedar_audit"]["policy_id"] == "forbid-unsafe-sprint"
+    assert body["passenger_message"] == PANIC
+    assert body["physics"]["sensitivity"]["needed_domino_delay_mins"] == 86
+    item = fake_table.items[-1]
+    assert item["cedar_audit"]["enforced_action"] == "UPSTREAM_BAILOUT"
+    assert item["passenger_message"] == PANIC
+
+
+def test_handler_rejects_non_text_passenger_message(fake_table):
+    event = {"routeKey": "POST /analyze", "requestContext": {"http": {"method": "POST"}},
+             "body": json.dumps(dict(DEMO2, passenger_message=42))}
+    assert handler.lambda_handler(event, None)["statusCode"] == 400

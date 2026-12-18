@@ -115,7 +115,7 @@ def survival_from_slack(slack_mins: float) -> int:
     return int(max(2, min(98, round(prob))))
 
 
-def compute_dual_train_survival(
+def _core_physics(
     scheduled_layover_mins: int,
     train1_delay_mins: int,
     data_staleness_mins: int,
@@ -123,11 +123,6 @@ def compute_dual_train_survival(
     junction_visibility_m: int,
     train2_corridor_visibility_m: int,
 ) -> dict:
-    """Models hidden fog creep + the Dual-Train Domino delay.
-
-    effective_buffer_mins = minutes between Train 1 arriving and Train 2 departing.
-    slack_mins            = effective buffer minus the platform transfer time.
-    """
     transfer_mins = CORRIDOR_NODES.get(junction_code, {}).get("transfer_mins", 20)
 
     # Hidden creep: stale GPS in dense fog hides extra crawl time
@@ -153,6 +148,121 @@ def compute_dual_train_survival(
         "survival_probability": survival_probability,
         "physics_verdict": "HOLD" if survival_probability >= HOLD_THRESHOLD else "AT_RISK",
     }
+
+
+def _min_hold_slack() -> int:
+    for slack in range(-200, 201):
+        if survival_from_slack(slack) >= HOLD_THRESHOLD:
+            return slack
+    raise RuntimeError("survival curve never reaches HOLD_THRESHOLD")
+
+
+# Smallest whole-minute slack that still clears the HOLD line (2 min with the shipped curve).
+MIN_HOLD_SLACK_MINS = _min_hold_slack()
+
+# How far the HOLD margin search looks ahead (minutes of extra Train 1 delay).
+SENSITIVITY_SEARCH_CAP_MINS = 240
+
+# Visibility used for "Train 2 clears the fog" (no domino delay at all).
+CLEAR_VISIBILITY_M = 1000
+
+
+def compute_sensitivity(
+    scheduled_layover_mins: int,
+    train1_delay_mins: int,
+    data_staleness_mins: int,
+    junction_code: str,
+    junction_visibility_m: int,
+    train2_corridor_visibility_m: int,
+    verdict: str = None,
+) -> dict:
+    """Counterfactual decision boundary: what has to change for the verdict to flip.
+
+    HOLD              -> margin_to_bailout_mins: the smallest extra Train 1 delay that drops
+                         survival below HOLD_THRESHOLD (searched minute by minute, because the
+                         domino term partly offsets each extra minute), and whether Train 2
+                         leaving the fog bank alone would break the hold.
+    SPRINT / BAILOUT  -> needed_domino_delay_mins: how late Train 2 would have to run for the
+                         connection to clear the HOLD line. Exact, since the buffer is linear
+                         in the domino delay.
+    """
+    args = (
+        scheduled_layover_mins,
+        train1_delay_mins,
+        data_staleness_mins,
+        junction_code,
+        junction_visibility_m,
+        train2_corridor_visibility_m,
+    )
+    base = _core_physics(*args)
+    if verdict is None:
+        verdict = "HOLD" if base["physics_verdict"] == "HOLD" else "UPSTREAM_BAILOUT"
+
+    if verdict == "HOLD":
+        margin = None
+        for extra in range(1, SENSITIVITY_SEARCH_CAP_MINS + 1):
+            probe = _core_physics(scheduled_layover_mins, train1_delay_mins + extra, *args[2:])
+            if probe["survival_probability"] < HOLD_THRESHOLD:
+                margin = extra
+                break
+        cleared = _core_physics(*args[:5], CLEAR_VISIBILITY_M)
+        t2_breaks = base["train2_domino_delay_mins"] > 0 and cleared["survival_probability"] < HOLD_THRESHOLD
+        if margin is None:
+            head = f"HOLD holds even if Train 1 loses another {SENSITIVITY_SEARCH_CAP_MINS} min"
+            summary = head + (", unless Train 2 clears the fog." if t2_breaks else ".")
+        else:
+            summary = f"HOLD holds unless Train 1 loses {margin}+ more min" + (
+                " or Train 2 clears the fog." if t2_breaks else "."
+            )
+        return {
+            "verdict": "HOLD",
+            "boundary": f"survival < {HOLD_THRESHOLD}%",
+            "margin_to_bailout_mins": margin,
+            "train2_clearing_breaks_hold": t2_breaks,
+            "tipping_point_summary": summary,
+        }
+
+    current = base["train2_domino_delay_mins"]
+    needed = current + (MIN_HOLD_SLACK_MINS - base["slack_mins"])
+    if verdict == "SPRINT":
+        summary = f"No safe HOLD unless Train 2 runs {needed}+ min late (expected now: {current} min); Cedar cleared the sprint."
+    else:
+        summary = f"Bail-out stands unless Train 2 runs {needed}+ min late (expected now: {current} min)."
+    return {
+        "verdict": verdict,
+        "boundary": f"survival >= {HOLD_THRESHOLD}%",
+        "needed_domino_delay_mins": needed,
+        "current_domino_delay_mins": current,
+        "additional_domino_delay_mins": needed - current,
+        "tipping_point_summary": summary,
+    }
+
+
+def compute_dual_train_survival(
+    scheduled_layover_mins: int,
+    train1_delay_mins: int,
+    data_staleness_mins: int,
+    junction_code: str,
+    junction_visibility_m: int,
+    train2_corridor_visibility_m: int,
+) -> dict:
+    """Models hidden fog creep + the Dual-Train Domino delay.
+
+    effective_buffer_mins = minutes between Train 1 arriving and Train 2 departing.
+    slack_mins            = effective buffer minus the platform transfer time.
+    sensitivity           = counterfactual decision boundary (see compute_sensitivity).
+    """
+    args = (
+        scheduled_layover_mins,
+        train1_delay_mins,
+        data_staleness_mins,
+        junction_code,
+        junction_visibility_m,
+        train2_corridor_visibility_m,
+    )
+    physics = _core_physics(*args)
+    physics["sensitivity"] = compute_sensitivity(*args)
+    return physics
 
 
 def get_upstream_bailout(junction_code: str) -> dict:
