@@ -1,5 +1,17 @@
-import { useEffect, useState } from 'react'
-import { ArrowDown, Check, Copy, MessageCircle, ShieldCheck, Smartphone } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import {
+  ArrowDown,
+  ArrowRight,
+  Check,
+  ChevronDown,
+  Copy,
+  Crosshair,
+  MessageCircle,
+  ShieldCheck,
+  Smartphone,
+  Square,
+  Volume2,
+} from 'lucide-react'
 
 const EASE = 'cubic-bezier(0.16, 1, 0.3, 1)'
 
@@ -81,7 +93,37 @@ function CedarSeal() {
   )
 }
 
-function CedarPanel({ trace }) {
+function CedarAudit({ audit }) {
+  const [open, setOpen] = useState(false)
+  if (!audit) return null
+  return (
+    <div className="mt-3 border-t border-emerald-400/15 pt-2.5">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-controls="cedar-audit-json"
+        className="flex items-center gap-1.5 font-mono text-[11px] font-bold text-emerald-300/90 transition hover:text-emerald-200"
+      >
+        <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-300 ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+        View Cedar Evaluation
+        <span className="font-normal text-slate-500">cedar_audit</span>
+      </button>
+      <div
+        id="cedar-audit-json"
+        className={`grid transition-[grid-template-rows] duration-300 ease-out ${open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}
+      >
+        <div className="overflow-hidden">
+          <pre className="mt-2 max-h-72 overflow-auto rounded-lg border border-white/[0.07] bg-obsidian p-3 font-mono text-[11px] leading-relaxed text-slate-300">
+            {JSON.stringify(audit, null, 2)}
+          </pre>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function CedarPanel({ trace, audit }) {
   const final = [...trace].reverse().find((t) => t.cedar_decision === 'ALLOW')
   return (
     <section
@@ -128,7 +170,134 @@ function CedarPanel({ trace }) {
         </div>
       </div>
       {!final && <p className="mt-3 font-mono text-xs text-rose-300">No action permitted by policy.</p>}
+      <CedarAudit audit={audit} />
     </section>
+  )
+}
+
+const ACTION_LABEL = { HOLD: 'HOLD', SPRINT: 'SPRINT', UPSTREAM_BAILOUT: 'UPSTREAM_BAILOUT' }
+
+/** Proposed -> Cedar decision -> Enforced, straight from cedar_audit. */
+function Interception({ audit, bailoutCode }) {
+  const denied = audit.decision === 'DENY'
+  const where = audit.enforced_action === 'UPSTREAM_BAILOUT' && bailoutCode ? ` at ${bailoutCode}` : ''
+  const step = 'rounded-md px-2 py-1 font-mono text-[11px] font-bold'
+  return (
+    <div className="flex flex-wrap items-center gap-1.5" aria-label="Cedar interception">
+      <span className={`${step} bg-white/5 text-slate-200 ring-1 ring-white/10`}>
+        <span className="font-normal text-slate-400">Proposed: </span>
+        {ACTION_LABEL[audit.action_proposed] ?? audit.action_proposed}
+      </span>
+      <ArrowRight className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+      <span className={`${step} ${denied ? 'bg-rose-500/15 text-rose-300 ring-1 ring-rose-500/50' : 'bg-emerald-400/15 text-emerald-300 ring-1 ring-emerald-400/40'}`}>
+        Cedar {audit.decision}: <span className="font-normal">{audit.policy_id}</span>
+      </span>
+      <ArrowRight className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+      <span className={`${step} bg-emerald-400 text-emerald-950`}>
+        Enforced: {audit.enforced_action}
+        {where}
+      </span>
+    </div>
+  )
+}
+
+function PassengerExchange({ message, reply, audit, bailoutCode }) {
+  return (
+    <section aria-label="Passenger question and answer" className="space-y-2.5 rounded-xl border border-amber-300/25 bg-amber-300/[0.04] p-4">
+      <p className="eyebrow !text-amber-300/90">Passenger asked</p>
+      <p className="rounded-lg rounded-tl-none bg-white/[0.06] px-3 py-2 text-[14px] leading-snug text-slate-100">“{message}”</p>
+      {audit && <Interception audit={audit} bailoutCode={bailoutCode} />}
+      {reply && (
+        <div className="space-y-1 rounded-lg rounded-tr-none border border-signal-cyan/25 bg-signal-cyan/[0.06] px-3 py-2">
+          <p className="text-[14px] font-semibold leading-snug text-slate-50">{reply.english}</p>
+          <p lang="hi" className="font-hindi text-[14.5px] leading-relaxed text-slate-200">
+            {reply.hindi}
+          </p>
+          <p className="font-mono text-[10px] text-slate-500">
+            answered by {reply.source === 'strands-agent' ? 'Strands agent (Cedar-checked)' : 'Cedar-enforced template'}
+          </p>
+        </div>
+      )}
+    </section>
+  )
+}
+
+const SPEECH_OK = typeof window !== 'undefined' && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window
+
+function pickVoice(lang) {
+  const voices = window.speechSynthesis.getVoices()
+  const base = lang.slice(0, 2)
+  return voices.find((v) => v.lang === lang) || voices.find((v) => v.lang?.toLowerCase().startsWith(base)) || null
+}
+
+/** Reads the English or Hindi instruction aloud with the browser's speech engine. */
+function VoiceDispatch({ english, hindi }) {
+  const [speaking, setSpeaking] = useState(null)
+  const current = useRef(null)
+
+  const stop = () => {
+    if (SPEECH_OK) window.speechSynthesis.cancel()
+    current.current = null
+    setSpeaking(null)
+  }
+
+  // Stop talking when the card changes or unmounts.
+  useEffect(() => stop, [english, hindi])
+
+  const speak = (which) => {
+    if (!SPEECH_OK) return
+    if (speaking === which) {
+      stop()
+      return
+    }
+    window.speechSynthesis.cancel()
+    const lang = which === 'hi' ? 'hi-IN' : 'en-IN'
+    const u = new window.SpeechSynthesisUtterance(which === 'hi' ? hindi : english)
+    u.lang = lang
+    u.rate = which === 'hi' ? 0.92 : 0.98
+    const voice = pickVoice(lang)
+    if (voice) u.voice = voice
+    u.onend = u.onerror = () => {
+      if (current.current === u) {
+        current.current = null
+        setSpeaking(null)
+      }
+    }
+    current.current = u
+    setSpeaking(which)
+    window.speechSynthesis.speak(u)
+  }
+
+  const btn = (which, label, extra = '') => {
+    const active = speaking === which
+    return (
+      <button
+        type="button"
+        onClick={() => speak(which)}
+        disabled={!SPEECH_OK}
+        aria-pressed={active}
+        title={SPEECH_OK ? undefined : 'Speech synthesis is not available in this browser'}
+        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-bold transition duration-300 ease-out active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 ${
+          active
+            ? 'bg-rose-500 text-white shadow-[0_0_18px_rgba(244,63,94,0.45)]'
+            : 'border border-white/15 text-slate-200 hover:border-signal-cyan/50 hover:text-signal-cyan'
+        } ${extra}`}
+      >
+        {active ? <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" /> : <Volume2 className="h-4 w-4" aria-hidden="true" />}
+        {active ? 'Stop' : label}
+      </button>
+    )
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Speak alert">
+      <span className="eyebrow mr-1">Speak alert</span>
+      {btn('en', 'EN')}
+      {btn('hi', 'हिंदी', 'font-hindi')}
+      <span className="sr-only" aria-live="polite">
+        {speaking ? `Reading the ${speaking === 'hi' ? 'Hindi' : 'English'} alert aloud` : ''}
+      </span>
+    </div>
   )
 }
 
@@ -203,6 +372,29 @@ export default function RescueCard({ result, tone = 'idle' }) {
           <SurvivalRing value={p.survival_probability} color={t.accent} />
         </header>
 
+        {p.sensitivity?.tipping_point_summary && (
+          <div
+            className="flex items-start gap-2.5 rounded-lg border-l-2 bg-white/[0.03] px-3 py-2"
+            style={{ borderColor: t.accent }}
+            aria-label="Decision boundary"
+          >
+            <Crosshair className="mt-0.5 h-4 w-4 shrink-0" style={{ color: t.accent }} aria-hidden="true" />
+            <p className="text-[13.5px] leading-snug text-slate-200">
+              <span className="mr-1.5 font-mono text-[10px] font-bold tracking-[0.14em] text-slate-400">DECISION BOUNDARY</span>
+              {p.sensitivity.tipping_point_summary}
+            </p>
+          </div>
+        )}
+
+        {result.passenger_message && (
+          <PassengerExchange
+            message={result.passenger_message}
+            reply={card.passenger_reply}
+            audit={result.cedar_audit}
+            bailoutCode={card.bailout?.bailout_code}
+          />
+        )}
+
         <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Corridor physics">
           {[
             ['HIDDEN CREEP', `+${p.hidden_creep_mins}m`, '#FBBF24'],
@@ -235,9 +427,10 @@ export default function RescueCard({ result, tone = 'idle' }) {
             </p>
             <p className="font-hindi text-[16.5px] leading-[1.8] text-slate-50">{card.hindi_action}</p>
           </section>
+          <VoiceDispatch english={card.english_action} hindi={card.hindi_action} />
         </div>
 
-        <CedarPanel trace={result.cedar_trace} />
+        <CedarPanel trace={result.cedar_trace} audit={result.cedar_audit} />
 
         <section className="rounded-xl border border-white/[0.08] bg-obsidian/70 p-4" aria-label="Family update message">
           <p className="eyebrow mb-1.5">Family WhatsApp / SMS</p>

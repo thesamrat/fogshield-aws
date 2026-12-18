@@ -3,7 +3,9 @@ import { AlertTriangle, CloudFog, Loader2, Radar, RefreshCw, Satellite, ShieldCh
 import CorridorVisual from './components/CorridorVisual.jsx'
 import RescueCard, { TONE } from './components/RescueCard.jsx'
 import AwsTraceDrawer from './components/AwsTraceDrawer.jsx'
-import { API_URL, analyzeTrip, fetchLiveMeteo } from './lib/api.js'
+import PassengerMessageBox from './components/PassengerMessageBox.jsx'
+import DispatchLog, { toDispatchRow } from './components/DispatchLog.jsx'
+import { API_URL, analyzeTrip, fetchLiveMeteo, fetchRecentTrips } from './lib/api.js'
 import {
   CORRIDOR,
   STATION,
@@ -98,6 +100,9 @@ export default function App() {
   const [result, setResult] = useState(null)
   const [resultInputs, setResultInputs] = useState(null)
   const [meteo, setMeteo] = useState({ status: 'off', data: null, error: null })
+  const [passengerMessage, setPassengerMessage] = useState('')
+  const [sessionRuns, setSessionRuns] = useState([])
+  const [trips, setTrips] = useState({ status: 'idle', rows: [], error: null })
   const requestSeq = useRef(0)
   const liveMeteo = meteo.status === 'live'
 
@@ -105,29 +110,54 @@ export default function App() {
     () => ({
       ...inputs,
       ...Object.fromEntries(NUMERIC_FIELDS.map((f) => [f.key, Number(inputs[f.key]) || 0])),
+      ...(passengerMessage ? { passenger_message: passengerMessage } : {}),
     }),
-    [inputs],
+    [inputs, passengerMessage],
   )
 
-  const run = useCallback(async (body) => {
-    const seq = ++requestSeq.current
-    setLoading(true)
+  const refreshTrips = useCallback(async () => {
+    if (!API_URL) return
+    setTrips((t) => ({ ...t, status: 'loading', error: null }))
     try {
-      const data = await analyzeTrip(body)
-      if (seq === requestSeq.current) {
-        setResult(data)
-        setResultInputs(body)
-      }
-    } finally {
-      if (seq === requestSeq.current) setLoading(false)
+      const items = await fetchRecentTrips()
+      setTrips({ status: 'ok', rows: items.map(toDispatchRow), error: null })
+    } catch (err) {
+      setTrips((t) => ({ ...t, status: 'error', error: `GET ${API_URL}/trips failed: ${err.message}` }))
     }
   }, [])
+
+  useEffect(() => {
+    refreshTrips()
+  }, [refreshTrips])
+
+  // `log` marks a deliberate dispatch (button, scenario, passenger question); the silent
+  // re-runs while scrubbing the time-lapse are not logged.
+  const run = useCallback(
+    async (body, { log = true } = {}) => {
+      const seq = ++requestSeq.current
+      setLoading(true)
+      try {
+        const data = await analyzeTrip(body)
+        if (seq === requestSeq.current) {
+          setResult(data)
+          setResultInputs(body)
+        }
+        if (log) {
+          setSessionRuns((prev) => [toDispatchRow({ ...data, input: body }), ...prev].slice(0, 12))
+          if (data.aws_trace?.mode === 'LIVE_AWS') refreshTrips()
+        }
+      } finally {
+        if (seq === requestSeq.current) setLoading(false)
+      }
+    },
+    [refreshTrips],
+  )
 
   const stale = result && JSON.stringify(resultInputs) !== JSON.stringify(payload)
 
   // Local engine is instant and free, so keep the card live while scrubbing / editing.
   useEffect(() => {
-    if (!API_URL && result && stale) run(payload)
+    if (!API_URL && result && stale) run(payload, { log: false })
   }, [payload, result, stale, run])
 
   // Instant Cedar-mirror projection drives the map + ambient light while scrubbing,
@@ -170,14 +200,29 @@ export default function App() {
     }))
   }
 
-  const loadPreset = (id) => {
+  const loadPreset = (id, message = '') => {
     const preset = PRESETS[id]
     setMeteo({ status: 'off', data: null, error: null })
     setActivePreset(id)
     setStep(preset.step)
     setInputs(preset.inputs)
-    run(preset.inputs)
+    setPassengerMessage(message)
+    run(message ? { ...preset.inputs, passenger_message: message } : preset.inputs)
   }
+
+  const askPassenger = (message) => {
+    setPassengerMessage(message)
+    run({ ...payload, passenger_message: message })
+  }
+
+  const clearPassenger = () => {
+    setPassengerMessage('')
+    run(Object.fromEntries(Object.entries(payload).filter(([k]) => k !== 'passenger_message')), { log: false })
+  }
+
+  // Live DynamoDB rows when the API answers GET /trips; otherwise this session's runs.
+  const dispatchFromDb = Boolean(API_URL) && trips.status !== 'error' && trips.status !== 'idle'
+  const dispatchRows = dispatchFromDb ? trips.rows : sessionRuns
 
   const toggleLiveMeteo = async () => {
     if (liveMeteo) {
@@ -424,6 +469,15 @@ export default function App() {
                 {API_URL ? `POST ${API_URL}/analyze` : 'VITE_API_URL not set · LOCAL_PREVIEW engine with a mirror of the Cedar policies'}
               </p>
             </section>
+
+            <DispatchLog
+              rows={dispatchRows}
+              source={dispatchFromDb ? 'dynamodb' : 'session'}
+              status={trips.status}
+              error={API_URL && trips.status === 'error' ? `${trips.error} · showing this session's runs` : null}
+              onRefresh={refreshTrips}
+              newestId={result?.trip_id}
+            />
           </div>
 
           {/* Right column: rescue card */}
@@ -445,6 +499,13 @@ export default function App() {
                 </button>
               </div>
             )}
+            <PassengerMessageBox
+              sentMessage={passengerMessage}
+              onSend={askPassenger}
+              onPanicPill={(message) => loadPreset('bailout', message)}
+              onClear={clearPassenger}
+              loading={loading}
+            />
             {result ? (
               <RescueCard result={result} tone={cardTone} />
             ) : (

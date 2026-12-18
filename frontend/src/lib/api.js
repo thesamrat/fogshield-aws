@@ -67,3 +67,23 @@ export async function fetchLiveMeteo(stations, { timeoutMs = 8000 } = {}) {
     clearTimeout(timer)
   }
 }
+
+/**
+ * GET /trips: the newest dispatches the Lambda wrote to DynamoDB (FogShieldTrips).
+ * Only meaningful with VITE_API_URL; returns the raw items, newest first.
+ */
+export async function fetchRecentTrips({ timeoutMs = 10000 } = {}) {
+  if (!API_URL) throw new Error('VITE_API_URL not set')
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const res = await fetch(`${API_URL}/trips`, { signal: controller.signal })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !Array.isArray(data.trips)) throw new Error(data.error || `HTTP ${res.status}`)
+    return data.trips
+  } catch (err) {
+    throw new Error(err.name === 'AbortError' ? 'GET /trips timed out' : err.message)
+  } finally {
+    clearTimeout(timer)
+  }
+}

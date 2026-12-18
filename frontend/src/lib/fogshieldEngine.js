@@ -140,7 +140,7 @@ export function survivalFromSlack(slackMins) {
   return Math.max(2, Math.min(98, Math.round(prob)))
 }
 
-export function computeDualTrainSurvival({
+function corePhysics({
   scheduledLayoverMins,
   train1DelayMins,
   dataStalenessMins,
@@ -165,8 +165,68 @@ export function computeDualTrainSurvival({
     slack_mins: slackMins,
     survival_probability: survivalProbability,
     physics_verdict: survivalProbability >= HOLD_THRESHOLD ? 'HOLD' : 'AT_RISK',
-    junction_visibility_m: junctionVisibilityM,
-    train2_visibility_m: train2VisibilityM,
+  }
+}
+
+/* ------------------------------------------------- Counterfactual boundary */
+// Mirrors compute_sensitivity() in corridor_engine.py, number for number and word for word.
+export const MIN_HOLD_SLACK_MINS = (() => {
+  for (let s = -200; s <= 200; s += 1) if (survivalFromSlack(s) >= HOLD_THRESHOLD) return s
+  throw new Error('survival curve never reaches HOLD_THRESHOLD')
+})()
+export const SENSITIVITY_SEARCH_CAP_MINS = 240
+const CLEAR_VISIBILITY_M = 1000
+
+export function computeSensitivity(inputs, verdict = null) {
+  const base = corePhysics(inputs)
+  const v = verdict ?? (base.physics_verdict === 'HOLD' ? 'HOLD' : 'UPSTREAM_BAILOUT')
+
+  if (v === 'HOLD') {
+    let margin = null
+    for (let extra = 1; extra <= SENSITIVITY_SEARCH_CAP_MINS; extra += 1) {
+      const probe = corePhysics({ ...inputs, train1DelayMins: inputs.train1DelayMins + extra })
+      if (probe.survival_probability < HOLD_THRESHOLD) {
+        margin = extra
+        break
+      }
+    }
+    const cleared = corePhysics({ ...inputs, train2VisibilityM: CLEAR_VISIBILITY_M })
+    const t2Breaks = base.train2_domino_delay_mins > 0 && cleared.survival_probability < HOLD_THRESHOLD
+    const summary =
+      margin === null
+        ? `HOLD holds even if Train 1 loses another ${SENSITIVITY_SEARCH_CAP_MINS} min${t2Breaks ? ', unless Train 2 clears the fog.' : '.'}`
+        : `HOLD holds unless Train 1 loses ${margin}+ more min${t2Breaks ? ' or Train 2 clears the fog.' : '.'}`
+    return {
+      verdict: 'HOLD',
+      boundary: `survival < ${HOLD_THRESHOLD}%`,
+      margin_to_bailout_mins: margin,
+      train2_clearing_breaks_hold: t2Breaks,
+      tipping_point_summary: summary,
+    }
+  }
+
+  const current = base.train2_domino_delay_mins
+  const needed = current + (MIN_HOLD_SLACK_MINS - base.slack_mins)
+  const summary =
+    v === 'SPRINT'
+      ? `No safe HOLD unless Train 2 runs ${needed}+ min late (expected now: ${current} min); Cedar cleared the sprint.`
+      : `Bail-out stands unless Train 2 runs ${needed}+ min late (expected now: ${current} min).`
+  return {
+    verdict: v,
+    boundary: `survival >= ${HOLD_THRESHOLD}%`,
+    needed_domino_delay_mins: needed,
+    current_domino_delay_mins: current,
+    additional_domino_delay_mins: needed - current,
+    tipping_point_summary: summary,
+  }
+}
+
+export function computeDualTrainSurvival(inputs) {
+  return {
+    ...corePhysics(inputs),
+    sensitivity: computeSensitivity(inputs),
+    junction_visibility_m: inputs.junctionVisibilityM,
+    train2_visibility_m: inputs.train2VisibilityM,
   }
 }
 
@@ -220,7 +280,66 @@ export function decideRescueAction(physics, mobility) {
   return { verdict: 'HOLD', cedar_trace: trace }
 }
 
+export const CEDAR_PRINCIPAL = 'Passenger::"traveler"'
+export const CEDAR_RESOURCE = 'Trip::"active_trip"'
+
+/** Mirrors build_cedar_audit() in rescue_agent.py. */
+export function buildCedarAudit(trace, enforcedAction, mobility, context) {
+  const denies = trace.filter((t) => t.cedar_decision === 'DENY')
+  const agentDenies = denies.filter((t) => t.source === 'strands-agent')
+  const allows = trace.filter((t) => t.cedar_decision === 'ALLOW' && t.proposed_action === enforcedAction)
+  const pick = [agentDenies, denies, allows, trace].find((list) => list.length)[0]
+  return {
+    principal: CEDAR_PRINCIPAL,
+    principal_attrs: { mobility },
+    action_proposed: pick.proposed_action,
+    proposed_by: pick.source ?? 'deterministic-pipeline',
+    resource: CEDAR_RESOURCE,
+    context: {
+      effective_buffer_mins: Math.trunc(context.effective_buffer_mins),
+      junction_visibility_m: Math.trunc(context.junction_visibility_m),
+      survival_probability: Math.trunc(context.survival_probability),
+    },
+    decision: pick.cedar_decision,
+    policy_id: pick.reasons[0],
+    enforced_action: enforcedAction,
+    policy_set: 'fog_safety.cedar',
+    evaluations: trace.length,
+  }
+}
+
 /* -------------------------------------------------------------- Rescue card */
+export const PASSENGER_MESSAGE_MAX_CHARS = 500
+
+/** Mirrors build_passenger_reply() in rescue_agent.py. */
+export function buildPassengerReply(verdict, junctionCode, physics) {
+  const bailout = UPSTREAM_BAILOUTS[junctionCode] ?? UPSTREAM_BAILOUTS.NDLS
+  const bailNode = STATION[bailout.bailout_code]
+  const buffer = physics.effective_buffer_mins
+  if (verdict === 'HOLD') {
+    return {
+      english: 'No need to run. Your connecting train is running late in the same fog, so stay seated.',
+      hindi: 'दौड़ने की ज़रूरत नहीं है। आपकी अगली ट्रेन भी उसी कोहरे में देर से चल रही है, अपनी सीट पर बैठे रहें।',
+    }
+  }
+  if (verdict === 'SPRINT') {
+    return {
+      english: `Yes, move now. Cedar cleared a fast platform change with ${buffer} min in hand.`,
+      hindi: `हाँ, अभी चलिए। Cedar ने तेज़ प्लेटफ़ॉर्म बदलने की अनुमति दी है, आपके पास ${buffer} मिनट हैं।`,
+    }
+  }
+  return {
+    english: `No. Do not run for the platform in this fog. Get off early at ${bailout.bailout_station} instead.`,
+    hindi: `नहीं। इस कोहरे में प्लेटफ़ॉर्म की ओर न दौड़ें। इसके बजाय ${bailNode.nameHi} (${bailout.bailout_code}) पर उतर जाइए।`,
+  }
+}
+
+function normalizeMessage(value) {
+  if (typeof value !== 'string') return null
+  const text = value.split(/\s+/).filter(Boolean).join(' ').slice(0, PASSENGER_MESSAGE_MAX_CHARS)
+  return text || null
+}
+
 export function buildRescueCard(verdict, junctionCode, physics, mobility) {
   const node = STATION[junctionCode] ?? STATION.NDLS
   const bailout = UPSTREAM_BAILOUTS[junctionCode] ?? UPSTREAM_BAILOUTS.NDLS
@@ -271,15 +390,19 @@ export function analyzeLocally(payload, { apiError = null } = {}) {
   const mode = 'LOCAL_PREVIEW'
   const junction = STATION[payload.junction_code] ? payload.junction_code : 'NDLS'
   const mobility = payload.passenger_mobility || 'elderly'
-  const physics = computeDualTrainSurvival({
+  const inputs = {
     scheduledLayoverMins: Number(payload.scheduled_layover_mins),
     train1DelayMins: Number(payload.train1_delay_mins),
     dataStalenessMins: Number(payload.data_staleness_mins),
     junctionCode: junction,
     junctionVisibilityM: Number(payload.override_visibility_m),
     train2VisibilityM: Number(payload.train2_visibility_m),
-  })
+  }
+  const physics = computeDualTrainSurvival(inputs)
   const decision = decideRescueAction(physics, mobility)
+  physics.sensitivity = computeSensitivity(inputs, decision.verdict)
+  const passengerMessage = normalizeMessage(payload.passenger_message)
+  const cedarAudit = buildCedarAudit(decision.cedar_trace, decision.verdict, mobility, physics)
   const tripId = stableTripId(payload)
   return {
     trip_id: tripId,
@@ -293,8 +416,14 @@ export function analyzeLocally(payload, { apiError = null } = {}) {
       source: 'local-simulation',
     },
     physics,
-    rescue_card: { ...buildRescueCard(decision.verdict, junction, physics, mobility), cedar_trace: decision.cedar_trace },
+    rescue_card: {
+      ...buildRescueCard(decision.verdict, junction, physics, mobility),
+      passenger_reply: passengerMessage ? buildPassengerReply(decision.verdict, junction, physics) : null,
+      cedar_trace: decision.cedar_trace,
+    },
     cedar_trace: decision.cedar_trace,
+    cedar_audit: cedarAudit,
+    passenger_message: passengerMessage,
     agent_mode: 'local_preview',
     agent_output: null,
     agent_error: null,

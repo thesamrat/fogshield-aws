@@ -37,6 +37,10 @@ export default {
           '100%': { transform: 'scale(1) rotate(-8deg)', opacity: '1' },
         },
         'sweep': { '0%': { transform: 'rotate(0deg)' }, '100%': { transform: 'rotate(360deg)' } },
+        'row-in': {
+          '0%': { transform: 'translateY(-6px)', opacity: '0', backgroundColor: 'rgba(94,234,212,0.18)' },
+          '100%': { transform: 'translateY(0)', opacity: '1', backgroundColor: 'rgba(94,234,212,0)' },
+        },
       },
       animation: {
         'fog-drift': 'fog-drift 18s ease-in-out infinite',
@@ -45,6 +49,7 @@ export default {
         'live-dot': 'live-dot 1.6s ease-in-out infinite',
         stamp: 'stamp 420ms cubic-bezier(0.16, 1, 0.3, 1) both',
         sweep: 'sweep 9s linear infinite',
+        'row-in': 'row-in 900ms cubic-bezier(0.16, 1, 0.3, 1) both',
       },
     },
   },
