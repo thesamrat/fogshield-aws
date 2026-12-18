@@ -1,3 +1,4 @@
+import { FORECAST_HOURS, parseOpenMeteo } from './routeAdvisor.js'
 import { analyzeLocally } from './fogshieldEngine.js'
 
 export const API_URL = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '')
@@ -83,6 +84,34 @@ export async function fetchRecentTrips({ timeoutMs = 10000 } = {}) {
     return data.trips
   } catch (err) {
     throw new Error(err.name === 'AbortError' ? 'GET /trips timed out' : err.message)
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * Current visibility plus the next 12 hours of forecast for each station (Open-Meteo, CC BY 4.0),
+ * in one request from the browser. Times come back in IST.
+ */
+export async function fetchRouteForecast(stations, { timeoutMs = 10000 } = {}) {
+  const lat = stations.map((s) => s.lat).join(',')
+  const lon = stations.map((s) => s.lon).join(',')
+  const url =
+    'https://api.open-meteo.com/v1/forecast' +
+    `?latitude=${lat}&longitude=${lon}` +
+    '&current=visibility,temperature_2m,relative_humidity_2m&hourly=visibility' +
+    `&forecast_hours=${FORECAST_HOURS}&timezone=Asia%2FKolkata`
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const res = await fetch(url, { signal: controller.signal })
+    if (!res.ok) throw new Error(`Open-Meteo HTTP ${res.status}`)
+    return parseOpenMeteo(
+      stations.map((s) => s.code),
+      await res.json(),
+    )
+  } catch (err) {
+    throw new Error(err.name === 'AbortError' ? 'Open-Meteo timed out' : err.message)
   } finally {
     clearTimeout(timer)
   }
